@@ -4361,3 +4361,5 @@ html, body, #root {
 .modal-title-ano { font: inherit; color: inherit; margin-left: 0; }
 .score-faixa-mes { margin: 12px 0 0; text-align: center; font-size: 13px; color: var(--text-muted); }
 .score-faixa-mes strong { color: var(--text); }
+
+.contratos-acoes-grupo { display: inline-flex; gap: 6px; justify-content: flex-end; }

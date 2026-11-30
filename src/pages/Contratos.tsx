@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Search, Plus, Pencil, Paperclip, X } from 'lucide-react';
+import { Search, Plus, Pencil, Paperclip, Power, PowerOff, X } from 'lucide-react';
 import { useData, statusVigencia, formatarDataBR } from '../context/DataContext';
 import { capitalizarPalavras, numeroComAno } from '../utils/texto';
 import { BadgeVigencia, ModalContrato, ModalDetalheContrato } from '../components/ContratoModais';
@@ -13,7 +13,7 @@ import type { Contrato } from '../types';
  * aparecendo, só para consulta.
  */
 export default function Contratos() {
-  const { contratos, fornecedores, podeCriar: podeCriarPagina, podeEditar: podeEditarPagina } = useData();
+  const { contratos, fornecedores, updateContrato, podeCriar: podeCriarPagina, podeEditar: podeEditarPagina } = useData();
   const podeCriar = podeCriarPagina('contratos');
   const podeEditar = podeEditarPagina('contratos');
 
@@ -22,6 +22,20 @@ export default function Contratos() {
   const [objetoFiltro, setObjetoFiltro] = useState('todos');
   const [statusFiltro, setStatusFiltro] = useState<'todos' | 'ativo' | 'inativo'>('todos');
   const [novoContrato, setNovoContrato] = useState(false);
+  // Contrato que está sendo inativado direto da lista (espera a confirmação).
+  const [contratoInativando, setContratoInativando] = useState<Contrato | null>(null);
+
+  /** Inativa ou reativa direto da lista — mesmo registro no histórico do contrato que o botão do detalhe. */
+  const alterarStatus = (c: Contrato) => {
+    const novoStatus = c.status === 'ativo' ? 'inativo' : 'ativo';
+    updateContrato(c.id, { status: novoStatus }, {
+      tipo: 'status',
+      descricao: novoStatus === 'inativo'
+        ? 'Contrato marcado como inativo — deixou de contar no cálculo do score.'
+        : 'Contrato reativado — volta a contar no cálculo do score.',
+    });
+    setContratoInativando(null);
+  };
   // Veio da aba Fornecedores pelo "Atribuir contrato": abre o Novo Contrato já com aquele fornecedor.
   const [fornecedorPreSelecionado, setFornecedorPreSelecionado] = useState('');
   const location = useLocation();
@@ -196,13 +210,24 @@ export default function Contratos() {
                   </td>
                   {podeEditar && (
                     <td className="contratos-table-acoes">
-                      <button
-                        className="indicator-action-btn"
-                        title="Editar dados do contrato"
-                        onClick={(e) => { e.stopPropagation(); setContratoEditando(c); }}
-                      >
-                        <Pencil size={14} />
-                      </button>
+                      <div className="contratos-acoes-grupo">
+                        <button
+                          className="indicator-action-btn"
+                          title="Editar dados do contrato"
+                          onClick={(e) => { e.stopPropagation(); setContratoEditando(c); }}
+                        >
+                          <Pencil size={14} />
+                        </button>
+                        <button
+                          className={`indicator-action-btn${c.status === 'ativo' ? ' indicator-action-btn--delete' : ''}`}
+                          title={c.status === 'ativo' ? 'Inativar contrato' : 'Reativar contrato'}
+                          aria-label={c.status === 'ativo' ? 'Inativar contrato' : 'Reativar contrato'}
+                          // Inativar pede confirmação (tira o contrato do score); reativar é direto.
+                          onClick={(e) => { e.stopPropagation(); if (c.status === 'ativo') setContratoInativando(c); else alterarStatus(c); }}
+                        >
+                          {c.status === 'ativo' ? <PowerOff size={14} /> : <Power size={14} />}
+                        </button>
+                      </div>
                     </td>
                   )}
                 </tr>
@@ -245,6 +270,22 @@ export default function Contratos() {
           contratoParaEditar={contratoEditando}
           onClose={() => setContratoEditando(null)}
         />
+      )}
+
+      {contratoInativando && (
+        <div className="modal-overlay modal-overlay--confirmar" onClick={() => setContratoInativando(null)}>
+          <div className="modal modal--confirmar" role="alertdialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <h2 className="modal-title">Inativar este contrato?</h2>
+            <p className="modal-subtitle" style={{ margin: 0 }}>
+              O contrato <strong>{numeroComAno(contratoInativando)}</strong> ({contratoInativando.fornecedorNome}) deixa de contar no cálculo do score do fornecedor
+              e nos indicadores gerenciais. O histórico é mantido e você pode reativá-lo depois.
+            </p>
+            <div className="modal-actions">
+              <button className="btn-secondary" onClick={() => setContratoInativando(null)}>Cancelar</button>
+              <button className="btn-primary btn-primary--perigo" onClick={() => alterarStatus(contratoInativando)}>Sim, inativar</button>
+            </div>
+          </div>
+        </div>
       )}
 
       {contratoDetalhe && (
