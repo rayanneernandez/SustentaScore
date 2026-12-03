@@ -2,10 +2,11 @@ import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Plus, ChevronDown, ChevronUp, Filter, X, Trash2,
-  Upload, Paperclip, Link2, GraduationCap, ExternalLink,
+  Upload, Paperclip, Link2, GraduationCap, ExternalLink, FileDown,
 } from 'lucide-react';
 import { useData } from '../context/DataContext';
 import { capitalizarPalavras, numeroComAno, rotuloAutoria } from '../utils/texto';
+import { baixarManualAspectos } from '../utils/manualAspectos';
 import { TAMANHO_MAX_ANEXO, MAX_ANEXOS_POR_ENVIO, arquivosParaAnexos } from '../utils/anexos';
 import { hojeISO, rotuloDoAnoMes } from '../utils/score';
 import type { Ocorrencia, TipoRegistroOcorrencia } from '../types';
@@ -43,7 +44,7 @@ function criarFormVazio() {
 export default function Ocorrencias() {
   const {
     fornecedores, contratos, ocorrencias, addOcorrencia, indicadores,
-    eixosPDLS, indicadoresPDLSDe, podeCriar: podeCriarPagina, podeVer,
+    eixosPDLS, indicadoresPDLS, indicadoresPDLSDe, podeCriar: podeCriarPagina, podeVer,
   } = useData();
   const podeCriar = podeCriarPagina('ocorrencias');
   const podeVerCadastroPDLS = podeVer('cadastroPdls');
@@ -215,12 +216,23 @@ export default function Ocorrencias() {
           <h1 className="page-title-serif">Ocorrências</h1>
           <p className="page-subtitle">Registro de ocorrências do contrato — com dedução de pontos ou apenas para acompanhamento, sem dedução.</p>
         </div>
-        {podeCriar && (
-          <button className="btn-primary" onClick={abrirModal}>
-            <Plus size={16} />
-            Nova Ocorrência
+        <div className="page-header-acoes">
+          <button
+            type="button"
+            className="btn-secondary btn-com-icone"
+            title="Baixa um PDF com todos os aspectos, eixos, metas e meios de verificação cadastrados hoje"
+            onClick={() => baixarManualAspectos({ indicadores, eixosPDLS, indicadoresPDLS })}
+          >
+            <FileDown size={16} />
+            Manual de aspectos (PDF)
           </button>
-        )}
+          {podeCriar && (
+            <button className="btn-primary" onClick={abrirModal}>
+              <Plus size={16} />
+              Nova Ocorrência
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Filtros */}

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Recycle, Droplets, Zap, Leaf, Wind, Users, X, Filter, FileText, ClipboardCheck, ArrowRight, Paperclip,
+  Recycle, Droplets, Zap, Leaf, Wind, Users, X, Filter, FileText, ClipboardCheck, ArrowRight, Paperclip, FileDown,
 } from 'lucide-react';
 import { useData } from '../context/DataContext';
 import { capitalizarPalavras } from '../utils/texto';
+import { baixarManualAspectos } from '../utils/manualAspectos';
 import type { Indicador, UnidadeMedidaPDLS } from '../types';
 
 const iconMap: Record<string, React.ReactNode> = {
@@ -50,7 +51,7 @@ const unidadeMedidaLabel: Record<UnidadeMedidaPDLS, string> = {
  * só aparecem no modal de detalhe, ao clicar num card.
  */
 export default function Indicadores() {
-  const { contratos, indicadores: lista, eixosPDLS, indicadoresPDLSDe, podeVer } = useData();
+  const { contratos, indicadores: lista, eixosPDLS, indicadoresPDLS, indicadoresPDLSDe, podeVer } = useData();
   const podeVerCadastroPDLS = podeVer('cadastroPdls');
   const location = useLocation();
   const navigate = useNavigate();
@@ -109,12 +110,23 @@ export default function Indicadores() {
           <h1 className="page-title-serif">Aspectos de Sustentabilidade</h1>
           <p className="page-subtitle">Aspectos de sustentabilidade vinculados aos contratos.</p>
         </div>
-        {podeVerCadastroPDLS && (
-          <Link to="/estrutura-sustentabilidade" className="btn-primary">
-            Estrutura de Sustentabilidade
-            <ArrowRight size={16} />
-          </Link>
-        )}
+        <div className="page-header-acoes">
+          <button
+            type="button"
+            className="btn-secondary btn-com-icone"
+            title="Baixa um PDF com todos os aspectos, eixos, metas e meios de verificação cadastrados hoje"
+            onClick={() => baixarManualAspectos({ indicadores: lista, eixosPDLS, indicadoresPDLS })}
+          >
+            <FileDown size={16} />
+            Manual em PDF
+          </button>
+          {podeVerCadastroPDLS && (
+            <Link to="/estrutura-sustentabilidade" className="btn-primary">
+              Estrutura de Sustentabilidade
+              <ArrowRight size={16} />
+            </Link>
+          )}
+        </div>
       </div>
 
       {/* Filtros — só consulta, o cadastro de Aspecto/Eixo/Indicador é em Estrutura de Sustentabilidade */}

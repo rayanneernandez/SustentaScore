@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Plus, ShieldCheck, User, Trash2, Pencil, X } from 'lucide-react';
 import { useData } from '../context/DataContext';
 import { PERFIL_ADMIN_ID, PERFIL_COLABORADOR_ID } from '../config/sistema';
+import SeletorContratos from '../components/SeletorContratos';
 import type { Usuario } from '../types';
 
 const formUsuarioVazio = { nome: '', email: '', senha: '', cargo: '', perfilId: '', contratosPermitidos: [] as string[] };
@@ -11,6 +12,7 @@ export default function Usuarios() {
     usuarios,
     usuarioAtual,
     contratos,
+    fornecedores,
     perfis,
     podeVer,
     podeCriar: podeCriarPagina,
@@ -28,7 +30,6 @@ export default function Usuarios() {
   const [usuarioEditando, setUsuarioEditando] = useState<Usuario | null>(null);
   const [formUsuario, setFormUsuario] = useState(formUsuarioVazio);
   const [erroUsuario, setErroUsuario] = useState('');
-  const [buscaContrato, setBuscaContrato] = useState('');
 
   if (!podeVer('usuarios')) {
     return (
@@ -49,7 +50,6 @@ export default function Usuarios() {
   const abrirNovoUsuario = () => {
     setUsuarioEditando(null);
     setFormUsuario({ ...formUsuarioVazio, perfilId: PERFIL_COLABORADOR_ID });
-    setBuscaContrato('');
     setErroUsuario('');
     setShowModalUsuario(true);
   };
@@ -57,7 +57,6 @@ export default function Usuarios() {
   const abrirEditarUsuario = (u: Usuario) => {
     setUsuarioEditando(u);
     setFormUsuario({ nome: u.nome, email: u.email, senha: '', cargo: u.cargo ?? '', perfilId: u.perfilId, contratosPermitidos: u.contratosPermitidos ?? [] });
-    setBuscaContrato('');
     setErroUsuario('');
     setShowModalUsuario(true);
   };
@@ -259,50 +258,13 @@ export default function Usuarios() {
                   Sem nenhum marcado, ele vê todos os contratos. Marcando, ele só enxerga esses contratos, os fornecedores
                   deles e as ocorrências, medições e scores deles. As telas que ele acessa continuam definidas pelo perfil.
                 </span>
-                <input
-                  className="form-input"
-                  style={{ marginTop: 6 }}
-                  placeholder="Buscar por nº do contrato, fornecedor ou objeto..."
-                  value={buscaContrato}
-                  onChange={(e) => setBuscaContrato(e.target.value)}
-                />
-                <div className="usuario-contratos-lista">
-                  {contratos
-                    .filter((c) => `${c.numero} ${c.fornecedorNome} ${c.objeto ?? ''}`.toLowerCase().includes(buscaContrato.trim().toLowerCase()))
-                    .map((c) => (
-                      <label key={c.id} className="usuario-contratos-item">
-                        <input
-                          type="checkbox"
-                          checked={formUsuario.contratosPermitidos.includes(c.id)}
-                          onChange={(e) =>
-                            setFormUsuario((p) => ({
-                              ...p,
-                              contratosPermitidos: e.target.checked
-                                ? [...p.contratosPermitidos, c.id]
-                                : p.contratosPermitidos.filter((id) => id !== c.id),
-                            }))
-                          }
-                        />
-                        <span>
-                          <strong>{c.numero}</strong> · {c.fornecedorNome}
-                          {c.objeto ? <span className="usuario-contratos-objeto"> — {c.objeto}</span> : null}
-                          {c.status === 'inativo' ? <span className="usuario-contratos-objeto"> (inativo)</span> : null}
-                        </span>
-                      </label>
-                    ))}
-                  {contratos.length === 0 && <p className="form-hint form-hint--muted">Nenhum contrato cadastrado ainda.</p>}
-                </div>
-                <div className="usuario-contratos-rodape">
-                  <span>
-                    {formUsuario.contratosPermitidos.length === 0
-                      ? 'Nenhum marcado: vê todos os contratos.'
-                      : `${formUsuario.contratosPermitidos.length} contrato${formUsuario.contratosPermitidos.length !== 1 ? 's' : ''} marcado${formUsuario.contratosPermitidos.length !== 1 ? 's' : ''}.`}
-                  </span>
-                  {formUsuario.contratosPermitidos.length > 0 && (
-                    <button type="button" className="link-btn" onClick={() => setFormUsuario((p) => ({ ...p, contratosPermitidos: [] }))}>
-                      Limpar seleção
-                    </button>
-                  )}
+                <div style={{ marginTop: 6 }}>
+                  <SeletorContratos
+                    contratos={contratos}
+                    fornecedores={fornecedores}
+                    selecionados={formUsuario.contratosPermitidos}
+                    onChange={(ids) => setFormUsuario((p) => ({ ...p, contratosPermitidos: ids }))}
+                  />
                 </div>
               </div>
             )}
