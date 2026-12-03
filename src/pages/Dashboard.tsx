@@ -29,7 +29,6 @@ import {
   ChevronLeft,
   ChevronRight,
   RotateCcw,
-  Award,
   Filter,
   Maximize2,
   Minimize2,
@@ -384,24 +383,6 @@ export default function Dashboard() {
     return { historicoPorUnidade: serie, unidadesDoGrafico: nomesGrafico };
   }, [contratosFiltrados, medicoes, periodosDoGrafico]);
 
-  /** Unidade com a maior média de score entre os contratos ativos — independe dos
-   * filtros de Órgão/Unidade (senão a comparação perde sentido), mas respeita
-   * fornecedor/contrato/período selecionados. */
-  const unidadeMaisSustentavel = useMemo(() => {
-    const porUnidade = new Map<string, number[]>();
-    for (const c of contratos) {
-      if (!c.unidade) continue;
-      porUnidade.set(c.unidade, [...(porUnidade.get(c.unidade) ?? []), c.score]);
-    }
-
-    let melhor: { nome: string; media: number } | null = null;
-    for (const [nome, scores] of porUnidade) {
-      const media = mediaDeScores(scores);
-      if (!melhor || media > melhor.media) melhor = { nome, media };
-    }
-    return melhor;
-  }, [contratos]);
-
   // Ocorrências agrupadas por Eixo PDLS (1 a 6) — cada ocorrência está atrelada a um
   // dos 6 eixos, então esse gráfico mostra em quais eixos os fornecedores mais têm
   // descumprido metas.
@@ -495,12 +476,6 @@ export default function Dashboard() {
         ['Score médio', `${scoreMedio} de 500 pontos`],
         ['Contratos avaliados no mês', `${contratosFiltrados.length} (em ${labelPeriodo})`],
         ['Pagamento médio', `${pagamentoMedio}%`],
-        [
-          'Unidade mais sustentável',
-          unidadeMaisSustentavel
-            ? `${unidadeMaisSustentavel.nome} (${unidadeMaisSustentavel.media} pontos em média)`
-            : 'Sem dados suficientes',
-        ],
       ],
     });
 
@@ -914,12 +889,6 @@ export default function Dashboard() {
           <div className="kpi-value">{pagamentoMedio}%</div>
           <div className="kpi-label">Percentual médio</div>
           <div className="kpi-title">PAGAMENTO MÉDIO</div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-icon"><Award size={24} strokeWidth={1.5} /></div>
-          <div className="kpi-value kpi-value--sm">{unidadeMaisSustentavel?.nome ?? '—'}</div>
-          <div className="kpi-label">{unidadeMaisSustentavel ? `${unidadeMaisSustentavel.media} pontos em média` : 'Sem dados suficientes'}</div>
-          <div className="kpi-title">UNIDADE MAIS SUSTENTÁVEL</div>
         </div>
       </div>
 
