@@ -20,6 +20,7 @@ import {
   PanelLeftOpen,
 } from 'lucide-react';
 import { useData } from '../context/DataContext';
+import { abrirManualAspectos } from '../utils/manualAspectos';
 import { useTheme } from '../context/ThemeContext';
 import type { PaginaKey } from '../types';
 
@@ -53,7 +54,7 @@ export default function Sidebar({
   recolhido: boolean;
   onAlternarRecolhido: () => void;
 }) {
-  const { usuarioAtual, perfis, perfilEfetivo, podeVer, ehAdministradorReal, modoVisualizacao, setModoVisualizacao, logout } = useData();
+  const { indicadores, eixosPDLS, indicadoresPDLS, usuarioAtual, perfis, perfilEfetivo, podeVer, ehAdministradorReal, modoVisualizacao, setModoVisualizacao, logout } = useData();
   const { tema, alternarTema } = useTheme();
 
   return (
@@ -234,9 +235,13 @@ export default function Sidebar({
             )}
           </div>
         )}
-        <button className="sidebar-footer-btn" title="Ajuda">
+        <button
+          className="sidebar-footer-btn sidebar-footer-btn--manual"
+          title="Manual de consulta dos aspectos de sustentabilidade (PDF)"
+          onClick={() => abrirManualAspectos({ indicadores, eixosPDLS, indicadoresPDLS })}
+        >
           <HelpCircle size={16} strokeWidth={1.8} />
-          <span className="sidebar-nav-label">Ajuda</span>
+          <span className="sidebar-nav-label">Manual</span>
         </button>
         <button className="sidebar-footer-btn" onClick={logout} title="Sair do sistema">
           <LogOut size={16} strokeWidth={1.8} />

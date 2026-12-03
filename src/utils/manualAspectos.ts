@@ -368,3 +368,16 @@ export function gerarManualAspectosPDF({ indicadores, eixosPDLS, indicadoresPDLS
 export function baixarManualAspectos(dados: Dados) {
   gerarManualAspectosPDF(dados).save(nomeArquivoManualAspectos());
 }
+
+/**
+ * Abre o manual numa nova aba do navegador (para consulta, com opção de baixar/imprimir ali).
+ * A aba é aberta já no clique (antes de gerar o PDF) para o navegador não bloquear como pop-up.
+ */
+export function abrirManualAspectos(dados: Dados) {
+  const aba = window.open('', '_blank');
+  const doc = gerarManualAspectosPDF(dados);
+  doc.setProperties({ title: nomeArquivoManualAspectos().replace(/\.pdf$/i, '') });
+  const url = String(doc.output('bloburl'));
+  if (aba) aba.location.href = url;
+  else doc.save(nomeArquivoManualAspectos()); // pop-up bloqueado: baixa o arquivo
+}
