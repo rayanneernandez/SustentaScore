@@ -334,13 +334,18 @@ export interface Usuario {
   cargo?: string;
   /** Id do `Perfil` que define o que este usuário pode ver e editar. */
   perfilId: string;
-  /** Contratos em que este usuário atua (registra ocorrências, edita, informa NF). Vazio/ausente =
-   * atua em todos (comportamento normal). Todos os usuários CONSULTAM todos os contratos, de todas
-   * as unidades — o intuito do sistema é a troca de experiências entre fiscais e gestores.
-   * O Administrador nunca é limitado por isso. */
+  /** Contratos em que este usuário atua (registra ocorrências, edita, informa NF). Vazio/ausente = atua e
+   * enxerga todos (comportamento normal). O Administrador nunca é limitado por isso.
+   * Quem pode CONSULTAR os demais contratos é definido pelo Administrador: `consultaTodosContratos` (todos,
+   * só leitura) ou `contratosConsulta` (alguns escolhidos, só leitura). Sem nenhum dos dois, o usuário só
+   * enxerga os contratos em que atua. */
   contratosPermitidos?: string[];
-  /** Definido pelo Administrador: com contratos marcados, `true` libera também registrar/editar nos
-   * demais contratos; `false`/ausente deixa os demais só para consulta. */
+  /** Contratos extras que o usuário pode apenas consultar (não registra nem edita). */
+  contratosConsulta?: string[];
+  /** Pode consultar (só leitura) todos os contratos de todas as unidades. */
+  consultaTodosContratos?: boolean;
+  /** Definido pelo Administrador: com contratos marcados, `true` libera registrar/editar (e consultar) em
+   * todos os demais; `false`/ausente deixa os demais conforme a consulta definida acima. */
   registraEmTodosContratos?: boolean;
 }
 

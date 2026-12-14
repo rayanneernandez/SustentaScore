@@ -456,3 +456,7 @@ create table if not exists configuracoes (
 alter table configuracoes enable row level security;
 drop policy if exists "acesso_total_anon" on configuracoes;
 create policy "acesso_total_anon" on configuracoes for all to anon, authenticated using (true) with check (true);
+
+-- Consulta de contratos definida pelo administrador (por usuário)
+alter table usuarios add column if not exists consulta_todos_contratos boolean;
+alter table usuarios add column if not exists contratos_consulta jsonb;

@@ -5,7 +5,7 @@ import { PERFIL_ADMIN_ID, PERFIL_COLABORADOR_ID } from '../config/sistema';
 import SeletorContratos from '../components/SeletorContratos';
 import type { Usuario } from '../types';
 
-const formUsuarioVazio = { nome: '', email: '', senha: '', cargo: '', perfilId: '', contratosPermitidos: [] as string[], registraEmTodosContratos: false };
+const formUsuarioVazio = { nome: '', email: '', senha: '', cargo: '', perfilId: '', contratosPermitidos: [] as string[], registraEmTodosContratos: false, consulta: 'nenhum' as 'nenhum' | 'escolhidos' | 'todos', contratosConsulta: [] as string[] };
 
 export default function Usuarios() {
   const {
@@ -56,7 +56,7 @@ export default function Usuarios() {
 
   const abrirEditarUsuario = (u: Usuario) => {
     setUsuarioEditando(u);
-    setFormUsuario({ nome: u.nome, email: u.email, senha: '', cargo: u.cargo ?? '', perfilId: u.perfilId, contratosPermitidos: u.contratosPermitidos ?? [], registraEmTodosContratos: !!u.registraEmTodosContratos });
+    setFormUsuario({ nome: u.nome, email: u.email, senha: '', cargo: u.cargo ?? '', perfilId: u.perfilId, contratosPermitidos: u.contratosPermitidos ?? [], registraEmTodosContratos: !!u.registraEmTodosContratos, consulta: u.consultaTodosContratos ? 'todos' : (u.contratosConsulta?.length ? 'escolhidos' : 'nenhum'), contratosConsulta: u.contratosConsulta ?? [] });
     setErroUsuario('');
     setShowModalUsuario(true);
   };
@@ -79,10 +79,20 @@ export default function Usuarios() {
       ...(usuarioEditando?.contratosPermitidos ?? []).filter((id) => !idsQueEuEnxergo.has(id)),
       ...formUsuario.contratosPermitidos.filter((id) => idsQueEuEnxergo.has(id)),
     ];
+    const contratosConsulta = [
+      ...(usuarioEditando?.contratosConsulta ?? []).filter((id) => !idsQueEuEnxergo.has(id)),
+      ...(formUsuario.consulta === 'escolhidos' ? formUsuario.contratosConsulta.filter((id) => idsQueEuEnxergo.has(id)) : []),
+    ];
+    const consultaTodosContratos = formUsuario.consulta === 'todos' || formUsuario.registraEmTodosContratos;
     if (usuarioEditando) {
+      const consultaMudou =
+        consultaTodosContratos !== !!usuarioEditando.consultaTodosContratos ||
+        [...contratosConsulta].sort().join(',') !== [...(usuarioEditando.contratosConsulta ?? [])].sort().join(',');
       updateUsuario(usuarioEditando.id, {
         contratosPermitidos,
         registraEmTodosContratos: formUsuario.registraEmTodosContratos,
+        // Só envia os campos de consulta quando mudaram (evita falhar caso o banco ainda não tenha as colunas novas).
+        ...(consultaMudou ? { consultaTodosContratos, contratosConsulta } : {}),
         nome: formUsuario.nome.trim(),
         email: formUsuario.email.trim(),
         cargo: formUsuario.cargo.trim() || undefined,
@@ -103,6 +113,8 @@ export default function Usuarios() {
         perfilId: formUsuario.perfilId,
         ...(contratosPermitidos.length ? { contratosPermitidos } : {}),
         ...(formUsuario.registraEmTodosContratos ? { registraEmTodosContratos: true } : {}),
+        ...(consultaTodosContratos ? { consultaTodosContratos: true } : {}),
+        ...(contratosConsulta.length ? { contratosConsulta } : {}),
       });
     }
     setShowModalUsuario(false);
@@ -159,10 +171,16 @@ export default function Usuarios() {
                       {nomePerfilDe(u.perfilId)}
                     </span>
                     {u.perfilId !== PERFIL_ADMIN_ID && !!u.contratosPermitidos?.length && (
-                      <span className="usuario-restrito" title="Consulta todos os contratos; registra e edita só nos marcados no cadastro dele (a não ser que esteja liberado nos demais).">
+                      <span className="usuario-restrito" title="Registra e edita só nos contratos marcados; os demais dependem do que o administrador liberou para consulta.">
                         {u.registraEmTodosContratos
                           ? 'Consulta e registra em todos'
-                          : `Registra em ${u.contratosPermitidos.length} contrato${u.contratosPermitidos.length !== 1 ? 's' : ''} · consulta os demais`}
+                          : `Registra em ${u.contratosPermitidos.length} contrato${u.contratosPermitidos.length !== 1 ? 's' : ''}${
+                              u.consultaTodosContratos
+                                ? ' · consulta todos'
+                                : u.contratosConsulta?.length
+                                  ? ` · consulta mais ${u.contratosConsulta.length}`
+                                  : ' · só esses'
+                            }`}
                       </span>
                     )}
                   </td>
@@ -259,8 +277,8 @@ export default function Usuarios() {
               <div className="form-group form-group--full">
                 <label className="form-label">Contratos em que este usuário atua (opcional)</label>
                 <span className="form-hint form-hint--muted">
-                  Todos os usuários consultam todos os contratos, de todas as unidades (para trocar experiências). Aqui você define
-                  em quais contratos ele registra ocorrências, edita e informa a NF. Sem nenhum marcado, ele atua em todos.
+                  Aqui você define em quais contratos ele registra ocorrências, edita e informa a NF — e que ele enxerga. Sem nenhum
+                  marcado, ele atua e enxerga todos.
                 </span>
                 <div style={{ marginTop: 6 }}>
                   <SeletorContratos
@@ -271,14 +289,37 @@ export default function Usuarios() {
                   />
                 </div>
                 {formUsuario.contratosPermitidos.length > 0 && (
-                  <label className="usuario-liberar-todos">
-                    <input
-                      type="checkbox"
-                      checked={formUsuario.registraEmTodosContratos}
-                      onChange={(e) => setFormUsuario((p) => ({ ...p, registraEmTodosContratos: e.target.checked }))}
-                    />
-                    <span>Também pode registrar e editar nos demais contratos (sem isso, nos demais ele só consulta)</span>
-                  </label>
+                  <>
+                    <label className="form-label" style={{ marginTop: 12 }}>Consulta dos demais contratos (somente leitura)</label>
+                    <select
+                      className="form-input"
+                      value={formUsuario.registraEmTodosContratos ? 'todos' : formUsuario.consulta}
+                      disabled={formUsuario.registraEmTodosContratos}
+                      onChange={(e) => setFormUsuario((p) => ({ ...p, consulta: e.target.value as 'nenhum' | 'escolhidos' | 'todos' }))}
+                    >
+                      <option value="nenhum">Não vê os demais — só os contratos em que atua</option>
+                      <option value="escolhidos">Vê alguns dos demais (eu escolho quais)</option>
+                      <option value="todos">Vê todos os contratos de todas as unidades</option>
+                    </select>
+                    {!formUsuario.registraEmTodosContratos && formUsuario.consulta === 'escolhidos' && (
+                      <div style={{ marginTop: 6 }}>
+                        <SeletorContratos
+                          contratos={contratos}
+                          fornecedores={fornecedores}
+                          selecionados={formUsuario.contratosConsulta}
+                          onChange={(ids) => setFormUsuario((p) => ({ ...p, contratosConsulta: ids }))}
+                        />
+                      </div>
+                    )}
+                    <label className="usuario-liberar-todos">
+                      <input
+                        type="checkbox"
+                        checked={formUsuario.registraEmTodosContratos}
+                        onChange={(e) => setFormUsuario((p) => ({ ...p, registraEmTodosContratos: e.target.checked }))}
+                      />
+                      <span>Também pode registrar e editar em todos os demais contratos (ele passa a ver todos)</span>
+                    </label>
+                  </>
                 )}
               </div>
             )}

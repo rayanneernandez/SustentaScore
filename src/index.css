@@ -4491,3 +4491,13 @@ html, body, #root {
 @media (max-width: 900px) {
   .sidebar:not(.sidebar--open) { box-shadow: none; }
 }
+
+/* Gráfico de distribuição por faixa: total no centro e percentual de cada faixa na legenda. */
+.donut-center { text-align: center; display: flex; flex-direction: column; align-items: center; line-height: 1.1; }
+.donut-sub { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+.legend-count strong { color: var(--text); font-weight: 700; }
+
+/* Medição e Pagamento: atalho "Editar faixas" (só para quem tem acesso a Parâmetros do Score). */
+.payment-card-topo { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+.payment-card-topo .payment-card-title { margin: 0; }
+.payment-editar-faixas { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; font-size: 13px; padding: 6px 12px; }

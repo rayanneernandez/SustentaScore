@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { FileSpreadsheet, FileText, ShieldAlert } from 'lucide-react';
+import { FileSpreadsheet, FileText, ShieldAlert, SlidersHorizontal } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { useData } from '../context/DataContext';
@@ -14,7 +15,7 @@ function montarFaixas() {
   return [
     { range: r.verde.intervalo.replace(' a ', ' – '), pct: r.verde.pagamento, label: `${r.verde.pagamento}%`, color: '#3D5C3E' },
     { range: r.cinza.intervalo.replace(' a ', ' – '), pct: r.cinza.pagamento, label: `${r.cinza.pagamento}%`, color: '#9CA3AF' },
-    { range: `< ${SCORE_ZONA_PRETA}`, pct: r.preto.pagamento, label: `${r.preto.pagamento}% (mínimo garantido) + sanções`, color: '#1F2937' },
+    { range: `< ${SCORE_ZONA_PRETA}`, pct: r.preto.pagamento, label: `${r.preto.pagamento}% (mínimo garantido)`, color: '#1F2937' },
   ];
 }
 
@@ -80,7 +81,7 @@ function nomeArquivo(contratoNumero: string, extensao: string) {
 }
 
 export default function MedicaoPagamento() {
-  const { contratos: todosContratos, medicoes, ocorrencias, updateMedicao, podeEditar, podeAtuarNoContrato, usuarioAtual, parametrosScore } = useData();
+  const { contratos: todosContratos, medicoes, ocorrencias, updateMedicao, podeEditar, podeVer, podeAtuarNoContrato, usuarioAtual, parametrosScore } = useData();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const faixas = useMemo(montarFaixas, [parametrosScore]);
   const podeEditarPaginaNF = podeEditar('medicao');
@@ -141,7 +142,7 @@ export default function MedicaoPagamento() {
   const contrato =
     contratosAtivos.find((c) => c.id === contratoSel) ?? contratosParaSelecao[0] ?? contratosAtivos[0];
 
-  // Todos consultam todos os contratos; o valor da NF só é informado nos contratos em que a pessoa atua.
+  // Quem só consulta um contrato não informa a NF; o valor da NF só é informado nos contratos em que a pessoa atua.
   const podeEditarValorNF = podeEditarPaginaNF && !!contrato && podeAtuarNoContrato(contrato.id);
 
   const historicoContratoCompleto = useMemo(
@@ -297,7 +298,15 @@ export default function MedicaoPagamento() {
 
       {/* Faixas de pagamento */}
       <div className="payment-card">
-        <h3 className="payment-card-title">Faixas de Pagamento</h3>
+        <div className="payment-card-topo">
+          <h3 className="payment-card-title">Faixas de Pagamento</h3>
+          {podeVer('parametros') && (
+            <Link to="/parametros" className="btn-secondary payment-editar-faixas">
+              <SlidersHorizontal size={15} />
+              Editar faixas
+            </Link>
+          )}
+        </div>
         <p className="payment-score-atual">
           Score {mesSel === 'Todos' ? 'atual' : `em ${mesSel}`}: <strong>{scoreExibido}</strong>
           {' · '}Pagamento da NF: <strong>{pagamentoAplicado}%</strong>
@@ -336,7 +345,7 @@ export default function MedicaoPagamento() {
             <strong>Trava de pagamento: nunca abaixo de {PAGAMENTO_MINIMO_NF}% do valor da NF</strong>
             <span>
               {abaixoDoLimite
-                ? `Score abaixo de ${SCORE_ZONA_PRETA}: o pagamento da Nota Fiscal fica travado em ${PAGAMENTO_MINIMO_NF}% — não há desconto adicional na fatura — e as sanções previstas se aplicam.`
+                ? `Score abaixo de ${SCORE_ZONA_PRETA}: o pagamento da Nota Fiscal fica travado em ${PAGAMENTO_MINIMO_NF}% — não há desconto adicional na fatura.`
                 : `O Score pode cair abaixo de ${SCORE_ZONA_PRETA}, mas o pagamento da Nota Fiscal ao fornecedor não desce de ${PAGAMENTO_MINIMO_NF}%.`}
             </span>
           </div>

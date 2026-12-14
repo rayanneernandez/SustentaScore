@@ -163,7 +163,7 @@ export function gerarManualAspectosPDF({ indicadores, eixosPDLS, indicadoresPDLS
   doc.text('Pontuação e pagamento', M + 4, y + 6);
   fonte('normal', 9, [70, 70, 70]);
   doc.text(`O score de cada contrato recomeça em ${SCORE_INICIAL_MES} a cada mês e as deduções do mês vão descontando a partir daí.`, M + 4, y + 11.5);
-  doc.text(`De ${parametrosScoreAtuais().limiteVerde} a ${SCORE_INICIAL_MES} pontos: ${parametrosScoreAtuais().pagamentoVerde}% da NF  |  de ${parametrosScoreAtuais().limiteCinza} a ${parametrosScoreAtuais().limiteVerde - 1}: ${parametrosScoreAtuais().pagamentoCinza}%  |  abaixo de ${parametrosScoreAtuais().limiteCinza}: ${PAGAMENTO_MINIMO_NF}% (mínimo garantido) e sanções.`, M + 4, y + 16.5);
+  doc.text(`De ${parametrosScoreAtuais().limiteVerde} a ${SCORE_INICIAL_MES} pontos: ${parametrosScoreAtuais().pagamentoVerde}% da NF  |  de ${parametrosScoreAtuais().limiteCinza} a ${parametrosScoreAtuais().limiteVerde - 1}: ${parametrosScoreAtuais().pagamentoCinza}%  |  abaixo de ${parametrosScoreAtuais().limiteCinza}: ${PAGAMENTO_MINIMO_NF}% (mínimo garantido).`, M + 4, y + 16.5);
   y += 28;
 
   // ── Organização dos dados ────────────────────────────────────────

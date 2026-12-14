@@ -8,7 +8,7 @@ function getFaixa(score: number): { label: string; color: string; pct: string } 
   const faixa = faixaDoScore(score);
   if (faixa === 'verde') return { label: 'Zona Verde', color: '#3D5C3E', pct: `${pagamentoDaFaixa('verde')}% do pagamento` };
   if (faixa === 'cinza') return { label: 'Zona Cinza', color: '#9CA3AF', pct: `${pagamentoDaFaixa('cinza')}% do pagamento` };
-  return { label: 'Zona Preta', color: '#1F2937', pct: `${PAGAMENTO_MINIMO_NF}% do pagamento (mínimo) + sanções` };
+  return { label: 'Zona Preta', color: '#1F2937', pct: `${PAGAMENTO_MINIMO_NF}% do pagamento (mínimo)` };
 }
 
 export default function CalculoScore() {
@@ -236,8 +236,7 @@ export default function CalculoScore() {
           </div>
           {score < SCORE_ZONA_PRETA && (
             <p className="form-hint form-hint--muted" style={{ marginTop: 8 }}>
-              Score abaixo de {SCORE_ZONA_PRETA}: o pagamento da NF fica travado em {PAGAMENTO_MINIMO_NF}% (nunca abaixo disso),
-              e as sanções previstas se aplicam.
+              Score abaixo de {SCORE_ZONA_PRETA}: o pagamento da NF fica travado em {PAGAMENTO_MINIMO_NF}% (nunca abaixo disso).
             </p>
           )}
 

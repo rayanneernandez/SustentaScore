@@ -82,7 +82,7 @@ export default function Ocorrencias() {
     return true;
   });
 
-  // Todos consultam todos os contratos; registrar ocorrência só nos contratos em que a pessoa atua.
+  // Registrar ocorrência só nos contratos em que a pessoa atua.
   const contratosParaRegistrar = contratos.filter((c) => podeAtuarNoContrato(c.id));
   const fornecedoresParaRegistrar = fornecedores.filter((f) => contratosParaRegistrar.some((c) => c.fornecedorId === f.id));
   const contratosDoFornecedorSelecionado = contratosParaRegistrar.filter((c) => c.fornecedorId === form.fornecedorId);

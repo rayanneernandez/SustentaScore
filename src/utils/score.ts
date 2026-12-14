@@ -46,7 +46,7 @@ let parametros: ParametrosScore = { ...PARAMETROS_PADRAO };
 /** Pagamento mínimo da NF (% do valor da NF da Unidade). `export let`: as telas veem o valor atual. */
 export let PAGAMENTO_MINIMO_NF = PARAMETROS_PADRAO.pagamentoMinimo;
 
-/** Abaixo desta pontuação o contrato está na Zona Preta (pagamento travado no mínimo + sanções). */
+/** Abaixo desta pontuação o contrato está na Zona Preta (pagamento travado no mínimo). */
 export let SCORE_ZONA_PRETA = PARAMETROS_PADRAO.limiteCinza;
 
 /** Aceita só números válidos; qualquer campo inválido/ausente volta ao padrão. */

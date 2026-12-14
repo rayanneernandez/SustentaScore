@@ -90,7 +90,7 @@ export function gerarRelatorioMensalPDF({ contrato, medicao, ocorrencias, gerado
   doc.setFontSize(8.5);
   doc.setTextColor(90);
   const notas = [
-    `Pagamento mínimo garantido: ${PAGAMENTO_MINIMO_NF}% do valor da NF. Score abaixo de ${SCORE_ZONA_PRETA} mantém o pagamento em ${PAGAMENTO_MINIMO_NF}% e aciona as sanções previstas em contrato.`,
+    `Pagamento mínimo garantido: ${PAGAMENTO_MINIMO_NF}% do valor da NF. Score abaixo de ${SCORE_ZONA_PRETA} mantém o pagamento em ${PAGAMENTO_MINIMO_NF}%.`,
     ...(medicao.valor > 0 && calculo.desconto > 0 ? [`Desconto aplicado sobre a NF neste mês: ${formatarReais(calculo.desconto)}.`] : []),
   ];
   for (const nota of notas) {

@@ -11,7 +11,7 @@ const GRUPOS: { titulo: string; descricao: string; campos: Campo[] }[] = [
     descricao: `O score de cada contrato recomeça em ${SCORE_INICIAL_MES} a cada mês. Abaixo, a partir de quantos pontos vale cada zona.`,
     campos: [
       { chave: 'limiteVerde', rotulo: 'Zona Verde — a partir de', dica: 'Padrão: 450 pontos', sufixo: 'pontos' },
-      { chave: 'limiteCinza', rotulo: 'Zona Cinza — a partir de', dica: 'Padrão: 350 pontos. Abaixo disso é a Zona Preta (sanções).', sufixo: 'pontos' },
+      { chave: 'limiteCinza', rotulo: 'Zona Cinza — a partir de', dica: 'Padrão: 350 pontos. Abaixo disso é a Zona Preta (pagamento no mínimo).', sufixo: 'pontos' },
     ],
   },
   {
@@ -143,7 +143,7 @@ export default function ParametrosScorePagina() {
             <tbody>
               <tr><td>{SCORE_INICIAL_MES} a {previa.limiteVerde}</td><td>{previa.pagamentoVerde}%</td><td>Verde</td></tr>
               <tr><td>{previa.limiteVerde - 1} a {previa.limiteCinza}</td><td>{previa.pagamentoCinza}%</td><td>Cinza</td></tr>
-              <tr><td>Abaixo de {previa.limiteCinza}</td><td>{previa.pagamentoMinimo}% (mínimo) + sanções</td><td>Preta</td></tr>
+              <tr><td>Abaixo de {previa.limiteCinza}</td><td>{previa.pagamentoMinimo}% (mínimo)</td><td>Preta</td></tr>
             </tbody>
           </table>
           <p className="form-hint form-hint--muted" style={{ marginTop: 10 }}>

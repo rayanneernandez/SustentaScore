@@ -1103,6 +1103,25 @@ export function DataProvider({ children }: { children: ReactNode }) {
         });
       }
     }
+    if (patch.consultaTodosContratos !== undefined && !!patch.consultaTodosContratos !== !!usuarioAntes?.consultaTodosContratos) {
+      detalhesUsuario.push({
+        campo: 'Consulta todos os contratos',
+        de: usuarioAntes?.consultaTodosContratos ? 'sim' : 'não',
+        para: patch.consultaTodosContratos ? 'sim' : 'não',
+      });
+    }
+    if (patch.contratosConsulta !== undefined) {
+      const antes = [...(usuarioAntes?.contratosConsulta ?? [])].sort().join(',');
+      const depois = [...patch.contratosConsulta].sort().join(',');
+      if (antes !== depois) {
+        const rotulo = (n: number) => (n === 0 ? 'nenhum' : `${n} contrato${n !== 1 ? 's' : ''}`);
+        detalhesUsuario.push({
+          campo: 'Contratos que só consulta',
+          de: rotulo(usuarioAntes?.contratosConsulta?.length ?? 0),
+          para: rotulo(patch.contratosConsulta.length),
+        });
+      }
+    }
     if (patch.registraEmTodosContratos !== undefined && !!patch.registraEmTodosContratos !== !!usuarioAntes?.registraEmTodosContratos) {
       detalhesUsuario.push({
         campo: 'Registra nos demais contratos',
@@ -1200,9 +1219,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const podeEditar = (pagina: PaginaKey): boolean => !!perfilEfetivo?.permissoes[pagina]?.editar;
   const podeExcluir = (pagina: PaginaKey): boolean => !!perfilEfetivo?.permissoes[pagina]?.excluir;
 
-  /** O usuário logado pode registrar/editar neste contrato? Todos CONSULTAM todos os contratos; a atuação
-   * (registrar ocorrência, editar, informar NF) fica nos contratos marcados no cadastro do usuário, a não
-   * ser que o Administrador tenha liberado "registrar em todos". Sem contratos marcados = atua em todos. */
+  /** O usuário logado pode registrar/editar neste contrato? A atuação (registrar ocorrência, editar, informar
+   * NF) fica nos contratos marcados no cadastro do usuário, a não ser que o Administrador tenha liberado
+   * "registrar em todos". Sem contratos marcados = atua em todos. Os contratos que ele só consulta
+   * (definidos pelo Administrador) nunca permitem alterar. */
   const podeAtuarNoContrato = (contratoId: string): boolean => {
     if (ehAdministradorReal) return true;
     const marcados = usuarioAtual?.contratosPermitidos ?? [];
@@ -1210,11 +1230,32 @@ export function DataProvider({ children }: { children: ReactNode }) {
     return marcados.includes(contratoId);
   };
 
-  /** Dados que as telas enxergam: tudo, para todos (leitura entre unidades). */
+  /** Dados que as telas enxergam. Administrador, quem atua em todos os contratos e quem o Administrador liberou
+   * para consultar todos veem tudo; os demais veem os contratos em que atuam mais os que o Administrador
+   * liberou só para consulta (`contratosConsulta`). */
   const visivel = useMemo(() => {
     if (!dados) return null;
-    return { contratos: dados.contratos, fornecedores: dados.fornecedores, ocorrencias: dados.ocorrencias, medicoes: dados.medicoes };
-  }, [dados]);
+    const permitidos = usuarioAtual?.contratosPermitidos ?? [];
+    const veTudo =
+      ehAdministradorReal || permitidos.length === 0 || !!usuarioAtual?.registraEmTodosContratos || !!usuarioAtual?.consultaTodosContratos;
+    if (veTudo) {
+      return { contratos: dados.contratos, fornecedores: dados.fornecedores, ocorrencias: dados.ocorrencias, medicoes: dados.medicoes };
+    }
+    const ids = new Set([...permitidos, ...(usuarioAtual?.contratosConsulta ?? [])]);
+    const contratos = dados.contratos.filter((c) => ids.has(c.id));
+    const fornecedoresDosContratos = new Set(contratos.map((c) => c.fornecedorId));
+    const fornecedoresComContrato = new Set(dados.contratos.map((c) => c.fornecedorId));
+    return {
+      contratos,
+      // Também aparece o fornecedor que o próprio usuário cadastrou e ainda não tem contrato.
+      fornecedores: dados.fornecedores.filter(
+        (f) => fornecedoresDosContratos.has(f.id) || (!fornecedoresComContrato.has(f.id) && !!usuarioAtual && f.criadoPor === usuarioAtual.nome),
+      ),
+      ocorrencias: dados.ocorrencias.filter((o) => !!o.contratoId && ids.has(o.contratoId)),
+      medicoes: dados.medicoes.filter((m) => ids.has(m.contratoId)),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dados, usuarioAtualId, ehAdministradorReal]);
 
   const notificacoes = useMemo<Notificacao[]>(() => {
     if (!dados || !visivel) return [];

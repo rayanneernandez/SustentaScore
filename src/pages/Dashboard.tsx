@@ -358,14 +358,25 @@ export default function Dashboard() {
     return { unidades, total, com, pct: total ? Math.round((com / total) * 100) : 0 };
   }, [contratosFiltrados, ocorrenciasFiltradas, modoPeriodo, anoFiltro, mesFiltro]);
 
-  const percentualFaixaVerde = useMemo(() => {
-    const total = distribuicaoFiltrada.reduce((sum, item) => sum + item.value, 0);
-    if (!total) {
-      return 0;
+  // Total de contratos e percentual de CADA faixa (verde, cinza e preta) — a soma fecha em 100%.
+  const totalDistribuicao = useMemo(
+    () => distribuicaoFiltrada.reduce((sum, item) => sum + item.value, 0),
+    [distribuicaoFiltrada],
+  );
+  const percentuaisFaixas = useMemo(() => {
+    if (!totalDistribuicao) return distribuicaoFiltrada.map(() => 0);
+    const brutos = distribuicaoFiltrada.map((item) => (item.value / totalDistribuicao) * 100);
+    const arred = brutos.map((v) => Math.floor(v));
+    // Distribui o que sobrou do arredondamento para as maiores partes decimais, fechando 100%.
+    let resto = 100 - arred.reduce((a, b) => a + b, 0);
+    const ordem = brutos.map((v, i) => ({ i, frac: v - Math.floor(v) })).sort((a, b) => b.frac - a.frac);
+    for (const { i } of ordem) {
+      if (resto <= 0) break;
+      arred[i] += 1;
+      resto -= 1;
     }
-
-    return Math.round((distribuicaoFiltrada[0].value / total) * 100);
-  }, [distribuicaoFiltrada]);
+    return arred;
+  }, [distribuicaoFiltrada, totalDistribuicao]);
 
   // Evolução do score médio — calculada a partir das Medições REAIS dos contratos
   // filtrados (uma por contrato por mês, criadas/atualizadas automaticamente a cada
@@ -552,7 +563,7 @@ export default function Dashboard() {
     secoes.push({
       titulo: 'Distribuição dos contratos por faixa de score',
       colunas: ['Faixa', 'Contratos'],
-      linhas: distribuicaoFiltrada.map((item) => [item.name, String(item.value)]),
+      linhas: distribuicaoFiltrada.map((item, i) => [item.name, `${item.value} (${percentuaisFaixas[i]}%)`]),
     });
 
     if (modoEvolucao === 'geral') {
@@ -945,7 +956,7 @@ export default function Dashboard() {
         <div className="kpi-card">
           <div className="kpi-icon"><Gauge size={24} strokeWidth={1.5} /></div>
           <div className="kpi-value">{scoreMedio}</div>
-          <div className="kpi-label">de 500 pontos</div>
+          <div className="kpi-label" title="Média dos scores de todos os contratos do filtro (cada contrato começa o mês com 500 pontos).">média dos contratos · de 500 pontos</div>
           <div className="kpi-title">SCORE MÉDIO</div>
         </div>
         <div className="kpi-card">
@@ -957,7 +968,7 @@ export default function Dashboard() {
         <div className="kpi-card">
           <div className="kpi-icon"><DollarSign size={24} strokeWidth={1.5} /></div>
           <div className="kpi-value">{pagamentoMedio}%</div>
-          <div className="kpi-label">Percentual médio</div>
+          <div className="kpi-label" title="Média do percentual da NF a pagar de cada contrato, conforme a faixa em que ele está. Não é o score dividido por 500.">média do % da NF a pagar por faixa</div>
           <div className="kpi-title">PAGAMENTO MÉDIO</div>
         </div>
         <div className="kpi-card">
@@ -991,7 +1002,8 @@ export default function Dashboard() {
               </Pie>
             </PieChart>
             <div className="donut-center">
-              <span className="donut-pct">{percentualFaixaVerde}%</span>
+              <span className="donut-pct">{totalDistribuicao}</span>
+              <span className="donut-sub">{totalDistribuicao === 1 ? 'contrato' : 'contratos'}</span>
             </div>
           </div>
           <div className="donut-legend">
@@ -999,7 +1011,7 @@ export default function Dashboard() {
               <div key={i} className="legend-item">
                 <span className="legend-dot" style={{ background: item.color }} />
                 <span className="legend-label">{item.name}</span>
-                <span className="legend-count">{item.value} contratos</span>
+                <span className="legend-count">{item.value} {item.value === 1 ? 'contrato' : 'contratos'} · <strong>{percentuaisFaixas[i]}%</strong></span>
               </div>
             ))}
           </div>
