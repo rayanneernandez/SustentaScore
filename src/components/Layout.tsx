@@ -60,7 +60,7 @@ export default function Layout() {
          * lado dos botões do cabeçalho), por isso some daqui. Em mobile ela continua com
          * o padding normal, porque o botão de abrir o menu lateral precisa desse espaço
          * em qualquer tela. */}
-        <div className="topbar">
+        <div className={`topbar${naDashboard ? ' topbar--dashboard' : ''}`}>
           <button className="topbar-menu-btn" onClick={() => setMenuAberto(true)} aria-label="Abrir menu">
             <Menu size={20} />
           </button>
