@@ -13,7 +13,7 @@ import type { Contrato } from '../types';
  * aparecendo, só para consulta.
  */
 export default function Contratos() {
-  const { contratos, fornecedores, updateContrato, podeCriar: podeCriarPagina, podeEditar: podeEditarPagina } = useData();
+  const { contratos, fornecedores, updateContrato, podeAtuarNoContrato, podeCriar: podeCriarPagina, podeEditar: podeEditarPagina } = useData();
   const podeCriar = podeCriarPagina('contratos');
   const podeEditar = podeEditarPagina('contratos');
 
@@ -86,6 +86,8 @@ export default function Contratos() {
           c.numero.toLowerCase().includes(termo) ||
           c.fornecedorNome.toLowerCase().includes(termo) ||
           cnpj.toLowerCase().includes(termo) ||
+          [c.unidade, c.fiscalTecnico, c.fiscalAdministrativo, c.fiscalSubstituto, c.gestor, c.gestorSubstituto, c.criadoPor]
+            .some((v) => (v ?? '').toLowerCase().includes(termo)) ||
           (termoDigitos.length >= 2 && cnpj.replace(/\D/g, '').includes(termoDigitos));
         const matchUnidade = unidadeFiltro === 'todas' || c.unidade === unidadeFiltro;
         const matchObjeto = objetoFiltro === 'todos' || c.objeto === objetoFiltro;
@@ -115,7 +117,7 @@ export default function Contratos() {
           <Search size={16} className="search-icon" />
           <input
             type="text"
-            placeholder="Buscar por número do contrato, fornecedor ou CNPJ..."
+            placeholder="Buscar por nº do contrato, fornecedor, CNPJ, unidade ou responsável..."
             value={busca}
             onChange={(e) => setBusca(e.target.value)}
             className="search-input"
@@ -193,9 +195,20 @@ export default function Contratos() {
                       )}
                     </div>
                   </td>
-                  <td>{c.fornecedorNome}</td>
+                  <td>
+                    {c.fornecedorNome}
+                    {(c.fiscalTecnico || c.gestor || c.criadoPor) && (
+                      <small className="contratos-responsaveis">
+                        {[
+                          c.fiscalTecnico ? `Fiscal: ${c.fiscalTecnico}` : '',
+                          c.gestor ? `Gestor: ${c.gestor}` : '',
+                          c.criadoPor ? `Cadastrado por ${c.criadoPor}` : '',
+                        ].filter(Boolean).join(' · ')}
+                      </small>
+                    )}
+                  </td>
                   <td>{c.objeto ? capitalizarPalavras(c.objeto) : '—'}</td>
-                  <td>{c.unidade || '—'}</td>
+                  <td><strong className="contratos-unidade">{c.unidade || '—'}</strong></td>
                   <td>{statusVigencia(c) ? <BadgeVigencia contrato={c} /> : c.vigenciaFim ? `Até ${formatarDataBR(c.vigenciaFim)}` : '—'}</td>
                   <td>
                     <span className={`contract-status contract-status--${c.status}`}>
@@ -210,6 +223,7 @@ export default function Contratos() {
                   </td>
                   {podeEditar && (
                     <td className="contratos-table-acoes">
+                      {podeAtuarNoContrato(c.id) && (
                       <div className="contratos-acoes-grupo">
                         <button
                           className="indicator-action-btn"
@@ -228,6 +242,7 @@ export default function Contratos() {
                           {c.status === 'ativo' ? <PowerOff size={14} /> : <Power size={14} />}
                         </button>
                       </div>
+                      )}
                     </td>
                   )}
                 </tr>

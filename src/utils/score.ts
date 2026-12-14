@@ -10,40 +10,129 @@ import type { Medicao, Ocorrencia, ScoreFaixa } from '../types';
 export const SCORE_INICIAL_MES = 500;
 
 /**
- * Pagamento mínimo da NF (% do valor da NF da Unidade) — pedido da Vanessa
- * (gestora do contrato): o Score pode cair abaixo de 350 (Zona Preta, que também
- * prevê sanções), mas a trava no pagamento da Nota Fiscal ao fornecedor NUNCA fica
- * abaixo de 90%. Conferido contra a tabela do Indicador Nº 03 (Faixas de ajuste no
- * pagamento): 5 a 4,5 → 100%; 4,5 a 3,5 → 95%; menor que 3,5 → 90% (todas
- * multiplicadas por 100 no sistema, daí 500 / 450 / 350).
+ * Parâmetros do cálculo do score e do pagamento — configuráveis pelo Administrador (e pelos perfis
+ * com acesso à tela "Parâmetros do Score"), a pedido da Vanessa. Os valores abaixo são os padrões
+ * do Indicador Nº 03 (Faixas de ajuste no pagamento): 5 a 4,5 → 100%; 4,5 a 3,5 → 95%; menor que
+ * 3,5 → 90% (multiplicados por 100 no sistema, daí 500 / 450 / 350). A trava de pagamento mínimo
+ * (90%) vale mesmo com o score abaixo de 350 (Zona Preta, que também prevê sanções).
  */
-export const PAGAMENTO_MINIMO_NF = 90;
+export interface ParametrosScore {
+  /** A partir deste score, Zona Verde. */
+  limiteVerde: number;
+  /** A partir deste score (e abaixo do verde), Zona Cinza; abaixo dele, Zona Preta. */
+  limiteCinza: number;
+  /** % do valor da NF pago na Zona Verde / Cinza. */
+  pagamentoVerde: number;
+  pagamentoCinza: number;
+  /** % mínimo pago da NF — Zona Preta e piso de qualquer faixa. */
+  pagamentoMinimo: number;
+  /** Passo e teto das deduções de uma ocorrência (lista de 25 em 25, de 25 a 500). */
+  deducaoPasso: number;
+  deducaoMaxima: number;
+}
+
+export const PARAMETROS_PADRAO: ParametrosScore = {
+  limiteVerde: 450,
+  limiteCinza: 350,
+  pagamentoVerde: 100,
+  pagamentoCinza: 95,
+  pagamentoMinimo: 90,
+  deducaoPasso: 25,
+  deducaoMaxima: 500,
+};
+
+let parametros: ParametrosScore = { ...PARAMETROS_PADRAO };
+
+/** Pagamento mínimo da NF (% do valor da NF da Unidade). `export let`: as telas veem o valor atual. */
+export let PAGAMENTO_MINIMO_NF = PARAMETROS_PADRAO.pagamentoMinimo;
 
 /** Abaixo desta pontuação o contrato está na Zona Preta (pagamento travado no mínimo + sanções). */
-export const SCORE_ZONA_PRETA = 350;
+export let SCORE_ZONA_PRETA = PARAMETROS_PADRAO.limiteCinza;
+
+/** Aceita só números válidos; qualquer campo inválido/ausente volta ao padrão. */
+export function normalizarParametros(entrada: Partial<ParametrosScore> | null | undefined): ParametrosScore {
+  const base = { ...PARAMETROS_PADRAO };
+  if (!entrada) return base;
+  for (const chave of Object.keys(base) as (keyof ParametrosScore)[]) {
+    const v = Number(entrada[chave]);
+    if (Number.isFinite(v) && v >= 0) base[chave] = v;
+  }
+  return base;
+}
+
+/** Erros de preenchimento dos parâmetros (lista vazia = pode salvar). */
+export function validarParametros(p: ParametrosScore): string[] {
+  const erros: string[] = [];
+  if (!(p.limiteCinza > 0)) erros.push('O limite da Zona Cinza deve ser maior que zero.');
+  if (p.limiteVerde <= p.limiteCinza) erros.push('O limite da Zona Verde deve ser maior que o da Zona Cinza.');
+  if (p.limiteVerde > SCORE_INICIAL_MES) erros.push(`O limite da Zona Verde não pode passar de ${SCORE_INICIAL_MES} (pontuação inicial do mês).`);
+  for (const [rotulo, v] of [['Pagamento da Zona Verde', p.pagamentoVerde], ['Pagamento da Zona Cinza', p.pagamentoCinza], ['Pagamento mínimo', p.pagamentoMinimo]] as const) {
+    if (!(v > 0 && v <= 100)) erros.push(`${rotulo} deve ficar entre 1% e 100%.`);
+  }
+  if (p.pagamentoCinza > p.pagamentoVerde) erros.push('O pagamento da Zona Cinza não pode ser maior que o da Zona Verde.');
+  if (p.pagamentoMinimo > p.pagamentoCinza) erros.push('O pagamento mínimo não pode ser maior que o da Zona Cinza.');
+  if (!(p.deducaoPasso >= 1)) erros.push('O passo da dedução deve ser de 1 ponto ou mais.');
+  if (p.deducaoMaxima < p.deducaoPasso) erros.push('A dedução máxima deve ser maior ou igual ao passo.');
+  if (p.deducaoMaxima > SCORE_INICIAL_MES) erros.push(`A dedução máxima não pode passar de ${SCORE_INICIAL_MES}.`);
+  return erros;
+}
+
+/** Aplica os parâmetros em todo o cálculo (chamado ao carregar os dados e ao salvar a tela de parâmetros). */
+export function aplicarParametrosScore(novos: Partial<ParametrosScore> | null | undefined): ParametrosScore {
+  parametros = normalizarParametros(novos);
+  PAGAMENTO_MINIMO_NF = parametros.pagamentoMinimo;
+  SCORE_ZONA_PRETA = parametros.limiteCinza;
+  return parametros;
+}
+
+export function parametrosScoreAtuais(): ParametrosScore {
+  return { ...parametros };
+}
+
+/** Valores permitidos de dedução numa ocorrência (ex.: 25, 50 … 500). */
+export function opcoesDeducao(): number[] {
+  const lista: number[] = [];
+  for (let v = parametros.deducaoPasso; v <= parametros.deducaoMaxima; v += parametros.deducaoPasso) lista.push(v);
+  return lista;
+}
+
+/** Dedução padrão de uma ocorrência nova: a primeira da lista. */
+export function deducaoPadrao(): number {
+  return parametros.deducaoPasso;
+}
+
+/** Textos das faixas para as telas: "500 a 450", "449 a 350", "Abaixo de 350". */
+export function rotulosFaixas() {
+  const { limiteVerde, limiteCinza, pagamentoVerde, pagamentoCinza, pagamentoMinimo } = parametros;
+  return {
+    verde: { intervalo: `${SCORE_INICIAL_MES} a ${limiteVerde}`, pagamento: pagamentoVerde },
+    cinza: { intervalo: `${limiteVerde - 1} a ${limiteCinza}`, pagamento: pagamentoCinza },
+    preto: { intervalo: `Abaixo de ${limiteCinza}`, pagamento: pagamentoMinimo },
+  };
+}
 
 /** Faixas de pontuação e o respectivo percentual de liberação do pagamento da
  * NF — os mesmos limites já usados em Cálculo do Score e Medição e Pagamento. */
 export function faixaDoScore(score: number): ScoreFaixa {
-  if (score >= 450) return 'verde';
-  if (score >= 350) return 'cinza';
+  if (score >= parametros.limiteVerde) return 'verde';
+  if (score >= parametros.limiteCinza) return 'cinza';
   return 'preto';
 }
 
 export function pagamentoDaFaixa(faixa: ScoreFaixa): number {
-  if (faixa === 'verde') return 100;
-  if (faixa === 'cinza') return 95;
-  return PAGAMENTO_MINIMO_NF;
+  if (faixa === 'verde') return parametros.pagamentoVerde;
+  if (faixa === 'cinza') return parametros.pagamentoCinza;
+  return parametros.pagamentoMinimo;
 }
 
 /** Percentual do pagamento da NF a aplicar pra um score — já com a trava de
  * {@link PAGAMENTO_MINIMO_NF} (nunca devolve menos que isso, qualquer que seja o score). */
 export function pagamentoDoScore(score: number): number {
-  return Math.max(PAGAMENTO_MINIMO_NF, pagamentoDaFaixa(faixaDoScore(score)));
+  return Math.max(parametros.pagamentoMinimo, pagamentoDaFaixa(faixaDoScore(score)));
 }
 
 export interface ValorAPagar {
-  /** % do valor da NF a pagar (100 / 95 / 90), já com a trava de mínimo de 90%. */
+  /** % do valor da NF a pagar (conforme os parâmetros), já com a trava de pagamento mínimo. */
   percentual: number;
   /** Valor da NF × percentual — o que deve ser pago ao fornecedor. */
   valorAPagar: number;

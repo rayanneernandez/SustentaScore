@@ -1,6 +1,6 @@
 import jsPDF from 'jspdf';
 import { capitalizarPalavras } from './texto';
-import { PAGAMENTO_MINIMO_NF, SCORE_INICIAL_MES } from './score';
+import { PAGAMENTO_MINIMO_NF, SCORE_INICIAL_MES, parametrosScoreAtuais } from './score';
 import type { EixoPDLS, Indicador, IndicadorPDLS, UnidadeMedidaPDLS } from '../types';
 
 /**
@@ -137,7 +137,7 @@ export function gerarManualAspectosPDF({ indicadores, eixosPDLS, indicadoresPDLS
     ['Fornecedor e contrato', 'Escolha o fornecedor (o CNPJ aparece junto) e o contrato. Se o fornecedor tiver um único contrato, ele já vem selecionado.'],
     ['Aspecto e Eixo PDLS', 'Escolha o aspecto de sustentabilidade que foi descumprido ou acompanhado e, quando houver, o eixo PDLS. Os aspectos e eixos disponíveis estão neste manual.'],
     ['Descrição e data', 'Descreva o que aconteceu. A data da ocorrência define o mês em que a dedução será aplicada; não é possível usar data futura.'],
-    ['Com ou sem dedução', `"Com dedução" desconta pontos do score do mês, de 25 em 25 (de 25 a ${SCORE_INICIAL_MES} pontos). "Sem dedução" fica só registrado, para orientações e acompanhamentos.`],
+    ['Com ou sem dedução', `"Com dedução" desconta pontos do score do mês, de ${parametrosScoreAtuais().deducaoPasso} em ${parametrosScoreAtuais().deducaoPasso} (de ${parametrosScoreAtuais().deducaoPasso} a ${parametrosScoreAtuais().deducaoMaxima} pontos). "Sem dedução" fica só registrado, para orientações e acompanhamentos.`],
     ['Meta da Unidade', 'Aspectos marcados como "Meta da Unidade" (como água, energia e resíduos) refletem o desempenho coletivo da unidade. Por padrão eles não descontam pontos do fornecedor: viram um registro de treinamento. Só descontam com dedução manual e justificativa escrita.'],
     ['Evidências', 'Sempre que possível, anexe fotos, ofícios ou documentos, ou informe um link. Os meios de verificação de cada indicador mostram o que costuma comprovar o atendimento.'],
   ];
@@ -163,7 +163,7 @@ export function gerarManualAspectosPDF({ indicadores, eixosPDLS, indicadoresPDLS
   doc.text('Pontuação e pagamento', M + 4, y + 6);
   fonte('normal', 9, [70, 70, 70]);
   doc.text(`O score de cada contrato recomeça em ${SCORE_INICIAL_MES} a cada mês e as deduções do mês vão descontando a partir daí.`, M + 4, y + 11.5);
-  doc.text(`De 450 a 500 pontos: 100% da NF  |  de 350 a 449: 95%  |  abaixo de 350: ${PAGAMENTO_MINIMO_NF}% (mínimo garantido) e sanções.`, M + 4, y + 16.5);
+  doc.text(`De ${parametrosScoreAtuais().limiteVerde} a ${SCORE_INICIAL_MES} pontos: ${parametrosScoreAtuais().pagamentoVerde}% da NF  |  de ${parametrosScoreAtuais().limiteCinza} a ${parametrosScoreAtuais().limiteVerde - 1}: ${parametrosScoreAtuais().pagamentoCinza}%  |  abaixo de ${parametrosScoreAtuais().limiteCinza}: ${PAGAMENTO_MINIMO_NF}% (mínimo garantido) e sanções.`, M + 4, y + 16.5);
   y += 28;
 
   // ── Organização dos dados ────────────────────────────────────────

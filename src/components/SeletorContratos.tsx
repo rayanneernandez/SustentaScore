@@ -59,7 +59,7 @@ export default function SeletorContratos({ contratos, fornecedores, selecionados
       >
         <div className="seletor-contratos-valor">
           {escolhidos.length === 0 ? (
-            <span className="seletor-contratos-placeholder">Todos os contratos (clique para escolher)</span>
+            <span className="seletor-contratos-placeholder">Atua em todos os contratos (clique para escolher)</span>
           ) : (
             escolhidos.map((c) => (
               <span key={c.id} className="seletor-contratos-chip">

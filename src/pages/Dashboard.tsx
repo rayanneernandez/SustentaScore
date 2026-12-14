@@ -24,6 +24,7 @@ import {
   Gauge,
   CalendarCheck,
   DollarSign,
+  ClipboardCheck,
   ChevronDown,
   ChevronUp,
   ChevronLeft,
@@ -37,25 +38,45 @@ import {
   FileSpreadsheet,
 } from 'lucide-react';
 import { useData } from '../context/DataContext';
-import { PAGAMENTO_MINIMO_NF, mediaDeScores, periodosComMedicao, scoreMedioDoPeriodo } from '../utils/score';
+import { PAGAMENTO_MINIMO_NF, mediaDeScores, periodosComMedicao, rotulosFaixas, scoreMedioDoPeriodo } from '../utils/score';
 import { useTheme } from '../context/ThemeContext';
 import NotificationBell from '../components/NotificationBell';
 import type { LayoutContext } from '../components/Layout';
 
-const faixasPagamento = [
-  { range: '500 a 450', percentual: '100%', status: 'Verde', color: 'verde' },
-  { range: '449 a 350', percentual: '95%', status: 'Cinza', color: 'cinza' },
-  { range: 'Abaixo de 350', percentual: '90% (mínimo — nunca abaixo)', status: 'Preto', color: 'preto' },
-];
+/** Tela estreita (celular): os gráficos ficam mais enxutos (sem rótulos em cada ponto, eixos menores). */
+function useTelaEstreita(limite = 640): boolean {
+  const consulta = `(max-width: ${limite}px)`;
+  const [estreita, setEstreita] = useState(() => typeof window !== 'undefined' && window.matchMedia(consulta).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(consulta);
+    const aoMudar = () => setEstreita(mq.matches);
+    aoMudar();
+    mq.addEventListener('change', aoMudar);
+    return () => mq.removeEventListener('change', aoMudar);
+  }, [consulta]);
+  return estreita;
+}
 
-// Distribuição dos contratos pelas 3 faixas fixas do sistema — as cores/nomes são
-// configuração de UI (não dado do usuário), os valores (`value`) são recalculados
-// a partir dos contratos filtrados em `distribuicaoFiltrada` logo abaixo.
-const distribuicaoScore = [
-  { name: '500 a 450 (Verde)', value: 74, color: '#3D5C3E' },
-  { name: '449 a 350 (Cinza)', value: 34, color: '#9CA3AF' },
-  { name: 'Abaixo de 350 (Preto)', value: 20, color: '#1F2937' },
-];
+/** Faixas de pagamento e cores — os textos vêm dos Parâmetros do Score (podem ser alterados pelo admin). */
+function montarFaixasPagamento() {
+  const r = rotulosFaixas();
+  return [
+    { range: r.verde.intervalo, percentual: `${r.verde.pagamento}%`, status: 'Verde', color: 'verde' },
+    { range: r.cinza.intervalo, percentual: `${r.cinza.pagamento}%`, status: 'Cinza', color: 'cinza' },
+    { range: r.preto.intervalo, percentual: `${r.preto.pagamento}% (mínimo — nunca abaixo)`, status: 'Preto', color: 'preto' },
+  ];
+}
+
+// Distribuição dos contratos pelas 3 faixas do sistema — as cores/nomes são configuração de UI,
+// os valores (`value`) são recalculados a partir dos contratos filtrados em `distribuicaoFiltrada`.
+function montarDistribuicaoScore() {
+  const r = rotulosFaixas();
+  return [
+    { name: `${r.verde.intervalo} (Verde)`, value: 0, color: '#3D5C3E' },
+    { name: `${r.cinza.intervalo} (Cinza)`, value: 0, color: '#9CA3AF' },
+    { name: `${r.preto.intervalo} (Preto)`, value: 0, color: '#1F2937' },
+  ];
+}
 
 const mesesAbreviados = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 
@@ -107,6 +128,10 @@ const EXCEL_COR_BORDA = 'FFE2DDD5'; // var(--border)
 export default function Dashboard() {
   const { notifAberto, setNotifAberto } = useOutletContext<LayoutContext>();
   const { tema } = useTheme();
+  const { parametrosScore } = useData();
+  // Textos das faixas seguem os Parâmetros do Score; recalcula quando o admin os altera.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const faixasPagamento = useMemo(montarFaixasPagamento, [parametrosScore]);
   // Os gráficos (Recharts) desenham texto em SVG com cor fixa via prop `fill` —
   // não seguem var(--text) do CSS sozinhos, então cor de eixo/rótulo precisa
   // ser escolhida aqui conforme o tema, senão fica ilegível no modo escuro
@@ -174,6 +199,7 @@ export default function Dashboard() {
 
   const labelPeriodoExtenso =
     modoPeriodo === 'mes' ? `${nomesMesesExtenso[mesFiltro - 1]} de ${anoFiltro}` : String(anoFiltro);
+  const telaEstreita = useTelaEstreita();
   const [expandido, setExpandido] = useState(false);
   const [modoEvolucao, setModoEvolucao] = useState<'geral' | 'unidade'>('geral');
   const [mostrarTodosMenoresScore, setMostrarTodosMenoresScore] = useState(false);
@@ -288,7 +314,7 @@ export default function Dashboard() {
       { verde: 0, cinza: 0, preto: 0 },
     );
 
-    return distribuicaoScore.map((item) => {
+    return montarDistribuicaoScore().map((item) => {
       if (item.name.includes('Verde')) {
         return { ...item, value: totais.verde };
       }
@@ -299,7 +325,38 @@ export default function Dashboard() {
 
       return { ...item, value: totais.preto };
     });
-  }, [contratosFiltrados]);
+  }, [contratosFiltrados, parametrosScore]);
+
+  /**
+   * Contratos com Registro por Unidade (%): contratos com pelo menos UM registro (ocorrência ou orientação)
+   * no período dividido pelo total de contratos ativos da unidade, com vigência cobrindo o período.
+   * Cada contrato conta uma vez; contrato sem registro fica no total e aparece como "sem registro".
+   */
+  const registroPorUnidade = useMemo(() => {
+    const ano = String(anoFiltro);
+    const mm = String(mesFiltro).padStart(2, '0');
+    const ini = modoPeriodo === 'mes' ? `${ano}-${mm}-01` : `${ano}-01-01`;
+    const fim = modoPeriodo === 'mes' ? `${ano}-${mm}-31` : `${ano}-12-31`;
+    const previstos = contratosFiltrados.filter(
+      (c) => (!c.vigenciaInicio || c.vigenciaInicio <= fim) && (!c.vigenciaFim || c.vigenciaFim >= ini),
+    );
+    const comRegistro = new Set(ocorrenciasFiltradas.map((o) => o.contratoId));
+    const porUnidade = new Map<string, { unidade: string; previstos: number; com: number; sem: typeof previstos }>();
+    for (const c of previstos) {
+      const nome = c.unidade || 'Sem unidade informada';
+      const item = porUnidade.get(nome) ?? { unidade: nome, previstos: 0, com: 0, sem: [] };
+      item.previstos += 1;
+      if (comRegistro.has(c.id)) item.com += 1;
+      else item.sem.push(c);
+      porUnidade.set(nome, item);
+    }
+    const unidades = [...porUnidade.values()]
+      .map((u) => ({ ...u, pct: Math.round((u.com / u.previstos) * 100) }))
+      .sort((a, b) => a.unidade.localeCompare(b.unidade, 'pt-BR'));
+    const total = previstos.length;
+    const com = unidades.reduce((t, u) => t + u.com, 0);
+    return { unidades, total, com, pct: total ? Math.round((com / total) * 100) : 0 };
+  }, [contratosFiltrados, ocorrenciasFiltradas, modoPeriodo, anoFiltro, mesFiltro]);
 
   const percentualFaixaVerde = useMemo(() => {
     const total = distribuicaoFiltrada.reduce((sum, item) => sum + item.value, 0);
@@ -476,7 +533,20 @@ export default function Dashboard() {
         ['Score médio', `${scoreMedio} de 500 pontos`],
         ['Contratos avaliados no mês', `${contratosFiltrados.length} (em ${labelPeriodo})`],
         ['Pagamento médio', `${pagamentoMedio}%`],
+        ['Contratos com registro por unidade (%)', `${registroPorUnidade.pct}% (${registroPorUnidade.com} de ${registroPorUnidade.total} contratos)`],
       ],
+    });
+
+    secoes.push({
+      titulo: 'Contratos com registro por unidade',
+      colunas: ['Unidade', 'Com registro', 'Total de contratos', '%', 'Sem registro no período'],
+      linhas: registroPorUnidade.unidades.map((u) => [
+        u.unidade,
+        String(u.com),
+        String(u.previstos),
+        `${u.pct}%`,
+        u.sem.map((c) => `${c.numero}${c.ano ? `/${c.ano}` : ''} (${c.fornecedorNome})`).join('; ') || '—',
+      ]),
     });
 
     secoes.push({
@@ -890,6 +960,12 @@ export default function Dashboard() {
           <div className="kpi-label">Percentual médio</div>
           <div className="kpi-title">PAGAMENTO MÉDIO</div>
         </div>
+        <div className="kpi-card">
+          <div className="kpi-icon"><ClipboardCheck size={24} strokeWidth={1.5} /></div>
+          <div className="kpi-value">{registroPorUnidade.pct}%</div>
+          <div className="kpi-label">{registroPorUnidade.com} de {registroPorUnidade.total} contratos com registro</div>
+          <div className="kpi-title">CONTRATOS COM REGISTRO POR UNIDADE (%)</div>
+        </div>
       </div>
 
       {/* Charts Row */}
@@ -956,11 +1032,11 @@ export default function Dashboard() {
               assim que o primeiro mês for medido.
             </p>
           ) : modoEvolucao === 'geral' ? (
-            <ResponsiveContainer width="100%" height={200}>
-              <LineChart data={historicoFiltrado} margin={{ top: 20, right: 20, bottom: 0, left: 0 }}>
+            <ResponsiveContainer width="100%" height={telaEstreita ? 220 : 200}>
+              <LineChart data={historicoFiltrado} margin={{ top: telaEstreita ? 10 : 20, right: telaEstreita ? 8 : 20, bottom: 0, left: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E5E1D8" />
-                <XAxis dataKey="mes" tick={{ fontSize: 11, fill: corTextoMuted }} axisLine={false} tickLine={false} />
-                <YAxis domain={[0, 500]} ticks={[0, 100, 200, 300, 400, 500]} tick={{ fontSize: 11, fill: corTextoMuted }} axisLine={false} tickLine={false} />
+                <XAxis dataKey="mes" tick={{ fontSize: 11, fill: corTextoMuted }} axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={telaEstreita ? 34 : 8} />
+                <YAxis domain={[0, 500]} ticks={[0, 100, 200, 300, 400, 500]} tick={{ fontSize: 11, fill: corTextoMuted }} axisLine={false} tickLine={false} width={telaEstreita ? 30 : 60} />
                 <Tooltip
                   contentStyle={{ borderRadius: 8, border: '1px solid #E5E1D8', fontSize: 12 }}
                   labelStyle={{ color: '#1C1C1C', fontWeight: 600 }}
@@ -970,19 +1046,21 @@ export default function Dashboard() {
                   dataKey="score"
                   stroke={corLinhaScore}
                   strokeWidth={2.5}
-                  dot={{ fill: corLinhaScore, r: 4 }}
+                  dot={{ fill: corLinhaScore, r: telaEstreita ? 2.5 : 4 }}
                   activeDot={{ r: 6 }}
                 >
-                  <LabelList dataKey="score" position="top" style={{ fontSize: 11, fill: corRotuloScore, fontWeight: 600 }} />
+                  {!telaEstreita && historicoFiltrado.length <= 14 && (
+                    <LabelList dataKey="score" position="top" style={{ fontSize: 11, fill: corRotuloScore, fontWeight: 600 }} />
+                  )}
                 </Line>
               </LineChart>
             </ResponsiveContainer>
           ) : (
             <ResponsiveContainer width="100%" height={220}>
-              <LineChart data={historicoPorUnidade} margin={{ top: 12, right: 20, bottom: 0, left: 0 }}>
+              <LineChart data={historicoPorUnidade} margin={{ top: 12, right: telaEstreita ? 8 : 20, bottom: 0, left: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E5E1D8" />
-                <XAxis dataKey="mes" tick={{ fontSize: 11, fill: corTextoMuted }} axisLine={false} tickLine={false} />
-                <YAxis domain={[0, 500]} ticks={[0, 100, 200, 300, 400, 500]} tick={{ fontSize: 11, fill: corTextoMuted }} axisLine={false} tickLine={false} />
+                <XAxis dataKey="mes" tick={{ fontSize: 11, fill: corTextoMuted }} axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={telaEstreita ? 34 : 8} />
+                <YAxis domain={[0, 500]} ticks={[0, 100, 200, 300, 400, 500]} tick={{ fontSize: 11, fill: corTextoMuted }} axisLine={false} tickLine={false} width={telaEstreita ? 30 : 60} />
                 <Tooltip
                   contentStyle={{ borderRadius: 8, border: '1px solid #E5E1D8', fontSize: 12 }}
                   labelStyle={{ color: '#1C1C1C', fontWeight: 600 }}
@@ -995,7 +1073,7 @@ export default function Dashboard() {
                     dataKey={nome}
                     stroke={nome === 'Outras unidades' ? COR_OUTRAS_UNIDADES : CORES_UNIDADE[i % CORES_UNIDADE.length]}
                     strokeWidth={2}
-                    dot={{ r: 3 }}
+                    dot={{ r: telaEstreita ? 2 : 3 }}
                     activeDot={{ r: 5 }}
                     connectNulls
                   />
@@ -1012,13 +1090,13 @@ export default function Dashboard() {
             <BarChart
               data={ocorrenciasAgrupadas}
               layout="vertical"
-              margin={{ top: 0, right: 40, bottom: 0, left: 0 }}
+              margin={{ top: 0, right: telaEstreita ? 28 : 40, bottom: 0, left: 0 }}
             >
               <XAxis type="number" hide />
               <YAxis
                 type="category"
                 dataKey="tipo"
-                width={140}
+                width={telaEstreita ? 64 : 140}
                 tick={{ fontSize: 12, fill: corTextoForte }}
                 axisLine={false}
                 tickLine={false}
@@ -1036,6 +1114,38 @@ export default function Dashboard() {
             <strong>{totalOcorrencias}</strong>
           </div>
         </div>
+      </div>
+
+      {/* Contratos com Registro por Unidade (%) — pedido da Vanessa */}
+      <div className="table-card registro-unidade-card">
+        <h3 className="chart-title">CONTRATOS COM REGISTRO POR UNIDADE (%)</h3>
+        <p className="form-hint form-hint--muted">
+          {modoPeriodo === 'mes' ? 'A cada mês' : 'No ano'}, divide-se o número de contratos com pelo menos um registro (ocorrência ou orientação, com aspecto
+          verificado e anexos quando houver) pelo total de contratos da unidade com vigência no período. Cada contrato conta uma única vez; contrato
+          sem registro continua no total e aparece como "sem registro". Período: {labelPeriodoExtenso}.
+        </p>
+        {registroPorUnidade.unidades.length === 0 ? (
+          <p className="empty-state-sm">Nenhum contrato ativo com vigência neste período.</p>
+        ) : (
+          <div className="registro-unidade-lista">
+            {registroPorUnidade.unidades.map((u) => (
+              <div key={u.unidade} className="registro-unidade-item">
+                <div className="registro-unidade-topo">
+                  <strong>{u.unidade}</strong>
+                  <span>{u.com} de {u.previstos} · <strong>{u.pct}%</strong></span>
+                </div>
+                <div className="registro-unidade-barra" aria-hidden="true">
+                  <span style={{ width: `${u.pct}%` }} />
+                </div>
+                {u.sem.length > 0 && (
+                  <small className="registro-unidade-sem">
+                    Sem registro: {u.sem.map((c) => `${c.numero}${c.ano ? `/${c.ano}` : ''} (${c.fornecedorNome})`).join(' · ')}
+                  </small>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Bottom Row */}
@@ -1078,7 +1188,7 @@ export default function Dashboard() {
             <thead>
               <tr>
                 <th>Fornecedor</th>
-                <th>Unidade</th>
+                <th className="suppliers-col-unidade">Unidade</th>
                 <th>Contrato</th>
                 <th>Score</th>
                 <th>Status</th>
@@ -1088,8 +1198,11 @@ export default function Dashboard() {
               {menoresFornecedores.length ? (
                 menoresFornecedores.map((c) => (
                   <tr key={c.id}>
-                    <td>{c.fornecedorNome}</td>
-                    <td>{c.unidade || '—'}</td>
+                    <td>
+                      {c.fornecedorNome}
+                      <small className="suppliers-unidade-mobile">{c.unidade || '—'}</small>
+                    </td>
+                    <td className="suppliers-col-unidade">{c.unidade || '—'}</td>
                     <td>{c.numero}</td>
                     <td>{c.score}</td>
                     <td>

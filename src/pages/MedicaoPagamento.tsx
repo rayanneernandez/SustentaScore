@@ -4,15 +4,19 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { useData } from '../context/DataContext';
 import { numeroComAno } from '../utils/texto';
-import { PAGAMENTO_MINIMO_NF, SCORE_ZONA_PRETA, calcularValorAPagar, pagamentoDoScore } from '../utils/score';
+import { PAGAMENTO_MINIMO_NF, SCORE_ZONA_PRETA, calcularValorAPagar, faixaDoScore, pagamentoDoScore, rotulosFaixas } from '../utils/score';
 import { formatarReais, lerReais } from '../utils/moeda';
 import { gerarRelatorioMensalPDF } from '../utils/relatorioMensal';
 
-const faixas = [
-  { range: '450 – 500', pct: 100, label: '100%', color: '#3D5C3E' },
-  { range: '350 – 449', pct: 95, label: '95%', color: '#9CA3AF' },
-  { range: '< 350', pct: 90, label: '90% (mínimo garantido) + sanções', color: '#1F2937' },
-];
+/** Faixas exibidas — os valores vêm dos Parâmetros do Score (alteráveis pelo administrador). */
+function montarFaixas() {
+  const r = rotulosFaixas();
+  return [
+    { range: r.verde.intervalo.replace(' a ', ' – '), pct: r.verde.pagamento, label: `${r.verde.pagamento}%`, color: '#3D5C3E' },
+    { range: r.cinza.intervalo.replace(' a ', ' – '), pct: r.cinza.pagamento, label: `${r.cinza.pagamento}%`, color: '#9CA3AF' },
+    { range: `< ${SCORE_ZONA_PRETA}`, pct: r.preto.pagamento, label: `${r.preto.pagamento}% (mínimo garantido) + sanções`, color: '#1F2937' },
+  ];
+}
 
 function labelStatus(status: 'liberado' | 'pendente' | 'bloqueado') {
   return status === 'liberado' ? 'Liberado' : status === 'pendente' ? 'Pendente' : 'Bloqueado';
@@ -76,8 +80,10 @@ function nomeArquivo(contratoNumero: string, extensao: string) {
 }
 
 export default function MedicaoPagamento() {
-  const { contratos: todosContratos, medicoes, ocorrencias, updateMedicao, podeEditar, usuarioAtual } = useData();
-  const podeEditarValorNF = podeEditar('medicao');
+  const { contratos: todosContratos, medicoes, ocorrencias, updateMedicao, podeEditar, podeAtuarNoContrato, usuarioAtual, parametrosScore } = useData();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const faixas = useMemo(montarFaixas, [parametrosScore]);
+  const podeEditarPaginaNF = podeEditar('medicao');
   // Contratos inativos não entram na medição/pagamento.
   const contratosAtivos = useMemo(
     () => todosContratos.filter((c) => c.status === 'ativo'),
@@ -135,6 +141,9 @@ export default function MedicaoPagamento() {
   const contrato =
     contratosAtivos.find((c) => c.id === contratoSel) ?? contratosParaSelecao[0] ?? contratosAtivos[0];
 
+  // Todos consultam todos os contratos; o valor da NF só é informado nos contratos em que a pessoa atua.
+  const podeEditarValorNF = podeEditarPaginaNF && !!contrato && podeAtuarNoContrato(contrato.id);
+
   const historicoContratoCompleto = useMemo(
     () => (contrato ? medicoes.filter((m) => m.contratoId === contrato.id) : []),
     [contrato, medicoes],
@@ -160,7 +169,8 @@ export default function MedicaoPagamento() {
   // daquele mês; com "Todos os meses" ela usa o score atual do contrato.
   const medicaoDoMes = mesSel === 'Todos' ? undefined : historicoContratoCompleto.find((m) => m.periodo === mesSel);
   const scoreExibido = medicaoDoMes?.score ?? contrato?.score ?? 0;
-  const currentFaixaIndex = scoreExibido >= 450 ? 0 : scoreExibido >= 350 ? 1 : 2;
+  const faixaExibida = faixaDoScore(scoreExibido);
+  const currentFaixaIndex = faixaExibida === 'verde' ? 0 : faixaExibida === 'cinza' ? 1 : 2;
   const abaixoDoLimite = scoreExibido < SCORE_ZONA_PRETA;
   // Pagamento da NF a aplicar com o score exibido — sempre com a trava de mínimo de 90%.
   const pagamentoAplicado = pagamentoDoScore(scoreExibido);
@@ -295,9 +305,9 @@ export default function MedicaoPagamento() {
 
         {/* Barra visual */}
         <div className="payment-bar">
-          <div className="payment-bar-segment payment-bar-segment--green">100%</div>
-          <div className="payment-bar-segment payment-bar-segment--gray">95%</div>
-          <div className="payment-bar-segment payment-bar-segment--dark">90%</div>
+          <div className="payment-bar-segment payment-bar-segment--green">{faixas[0].pct}%</div>
+          <div className="payment-bar-segment payment-bar-segment--gray">{faixas[1].pct}%</div>
+          <div className="payment-bar-segment payment-bar-segment--dark">{faixas[2].pct}%</div>
         </div>
 
         {/* Faixas detalhadas */}
@@ -338,7 +348,7 @@ export default function MedicaoPagamento() {
         <div className="payment-history-header">
           <div>
             <h3 className="payment-card-title">Histórico de Medições</h3>
-            <p className="payment-subtitle">{contrato.fornecedorNome} – {numeroComAno(contrato)}</p>
+            <p className="payment-subtitle">{contrato.fornecedorNome} – {numeroComAno(contrato)}{contrato.unidade ? ` · ${contrato.unidade}` : ''}</p>
           </div>
           <div className="payment-history-actions">
             <button className="btn-secondary btn-secondary--sm" onClick={exportarCSV}>

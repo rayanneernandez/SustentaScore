@@ -2,10 +2,11 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import {
   dbContratos, dbEixosPDLS, dbFornecedores, dbIndicadores, dbIndicadoresPDLS,
   dbMedicoes, dbNotificacoesLidas, dbObjetosContratuais, dbOcorrencias,
-  dbLogs, dbPerfis, dbScoreHistorico, dbUsuarios,
+  dbConfiguracoes, dbLogs, dbPerfis, dbScoreHistorico, dbUsuarios,
 } from '../lib/db';
 import { supabase, supabaseConfigurado } from '../lib/supabaseClient';
-import { anoMesAtual, aplicarOcorrenciaEmMesPassado, calcularScoreMesAtual, medicoesDosMesesAnteriores, prepararMedicaoMesAtual, rotuloDoAnoMes, rotuloMesAtual } from '../utils/score';
+import { aplicarParametrosScore, anoMesAtual, aplicarOcorrenciaEmMesPassado, calcularScoreMesAtual, medicoesDosMesesAnteriores, prepararMedicaoMesAtual, rotuloDoAnoMes, rotuloMesAtual } from '../utils/score';
+import type { ParametrosScore } from '../utils/score';
 import { PERFIS_PADRAO, PERFIL_ADMIN_ID, PERFIL_COLABORADOR_ID, permissoesTotais } from '../config/sistema';
 import type {
   Contrato,
@@ -145,13 +146,14 @@ interface DadosCarregados {
   objetosContratuais: string[];
   usuarios: Usuario[];
   perfis: Perfil[];
+  parametrosScore: ParametrosScore;
 }
 
 async function carregarDoSupabase(): Promise<DadosCarregados> {
   const [
     fornecedores, contratos, ocorrencias, medicoes, scoreHistorico,
     notificacoesLidasIds, indicadores, eixosPDLS, indicadoresPDLS,
-    objetosContratuais, usuarios, perfisCarregados,
+    objetosContratuais, usuarios, perfisCarregados, parametrosSalvos,
   ] = await Promise.all([
     dbFornecedores.listar('nome'),
     dbContratos.listar(),
@@ -165,7 +167,10 @@ async function carregarDoSupabase(): Promise<DadosCarregados> {
     dbObjetosContratuais.listar(),
     dbUsuarios.listar(),
     dbPerfis.listar(),
+    dbConfiguracoes.carregar<Partial<ParametrosScore>>('score'),
   ]);
+  // Os parâmetros precisam valer ANTES de qualquer cálculo de score/faixa/pagamento (reconciliarScoresDoMes).
+  const parametrosScore = aplicarParametrosScore(parametrosSalvos);
 
   // Rede de segurança: garante que os dois perfis padrão sempre existam, mesmo
   // que o banco tenha sido criado sem rodar o seed de `supabase/schema.sql` —
@@ -188,6 +193,15 @@ async function carregarDoSupabase(): Promise<DadosCarregados> {
       sincronizar(dbPerfis.atualizar(p.id, { permissoes: atualizado.permissoes }), 'permissão Logs do perfil Administrador');
     }
   }
+  // O perfil Administrador sempre enxerga Parâmetros do Score (tela criada depois dos perfis já existentes).
+  for (let i = 0; i < perfis.length; i++) {
+    const p = perfis[i];
+    if (p.id === PERFIL_ADMIN_ID && p.permissoes && !p.permissoes.parametros) {
+      const atualizado: Perfil = { ...p, permissoes: { ...p.permissoes, parametros: permissoesTotais(true).parametros } };
+      perfis[i] = atualizado;
+      sincronizar(dbPerfis.atualizar(p.id, { permissoes: atualizado.permissoes }), 'permissão Parâmetros do Score do perfil Administrador');
+    }
+  }
   for (const padrao of PERFIS_PADRAO) {
     if (!perfis.some((p) => p.id === padrao.id)) {
       perfis.unshift(padrao);
@@ -208,6 +222,7 @@ async function carregarDoSupabase(): Promise<DadosCarregados> {
     objetosContratuais,
     usuarios,
     perfis,
+    parametrosScore,
   };
 }
 
@@ -372,7 +387,7 @@ interface DataContextValue {
   /** Fornecedor já cadastrado com este CNPJ (confere nesta tela e direto no banco), ou null. */
   buscarFornecedorPorCnpj: (cnpj: string, ignorarId?: string) => Promise<Fornecedor | null>;
   /** Contrato já cadastrado com este número (confere nesta tela e direto no banco), ou null. */
-  buscarContratoPorNumero: (numero: string, ignorarId?: string, fornecedorId?: string, ano?: string) => Promise<Contrato | null>;
+  buscarContratoPorNumero: (numero: string, ignorarId?: string, unidade?: string, ano?: string) => Promise<Contrato | null>;
   updateFornecedor: (id: string, patch: Partial<Fornecedor>) => void;
   addContrato: (c: Contrato) => void;
   updateContrato: (id: string, patch: Partial<Contrato>, evento?: { tipo: HistoricoTipo; descricao: string }) => void;
@@ -471,6 +486,11 @@ interface DataContextValue {
   /** `true` se o perfil efetivo pode VER a tela informada — use para esconder itens de menu e bloquear rotas. */
   podeVer: (pagina: PaginaKey) => boolean;
   /** `true` se o perfil efetivo pode CRIAR registros novos na tela informada (ex: botão "Novo..."). */
+  /** Parâmetros atuais do cálculo do score/pagamento (editáveis na tela Parâmetros do Score). */
+  parametrosScore: ParametrosScore;
+  salvarParametrosScore: (novos: ParametrosScore) => void;
+  /** Pode registrar/editar neste contrato? (todos consultam todos; ver `Usuario.contratosPermitidos`). */
+  podeAtuarNoContrato: (contratoId: string) => boolean;
   podeCriar: (pagina: PaginaKey) => boolean;
   /** `true` se o perfil efetivo pode EDITAR registros existentes na tela informada. */
   podeEditar: (pagina: PaginaKey) => boolean;
@@ -551,15 +571,15 @@ export function DataProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  // O mesmo número pode se repetir (em outro fornecedor ou em outro ano). Só é duplicado o contrato
-  // com o mesmo fornecedor + número + ano.
-  const buscarContratoPorNumero = async (numero: string, ignorarId?: string, fornecedorId?: string, ano?: string): Promise<Contrato | null> => {
+  // O mesmo número pode se repetir em outra unidade administrativa (ou em outro ano). Só é duplicado
+  // o contrato com a mesma unidade administrativa + número + ano (pedido da Vanessa).
+  const buscarContratoPorNumero = async (numero: string, ignorarId?: string, unidade?: string, ano?: string): Promise<Contrato | null> => {
     const alvo = normalizarNumeroContrato(numero);
     if (!alvo) return null;
     const mesmo = (c: Contrato) =>
       c.id !== ignorarId &&
       normalizarNumeroContrato(c.numero) === alvo &&
-      (!fornecedorId || c.fornecedorId === fornecedorId) &&
+      (c.unidade ?? '').trim() === (unidade ?? '').trim() &&
       (c.ano ?? '').trim() === (ano ?? '').trim();
     const local = (dados?.contratos ?? []).find(mesmo);
     if (local) return local;
@@ -1039,6 +1059,29 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setModoVisualizacao(null);
   };
 
+  // ── Parâmetros do score ─────────────────────────────────────────
+  /** Salva os parâmetros, passa a valer na hora e recalcula o score/pagamento do mês corrente dos contratos ativos.
+   * Meses já fechados (Medição e Pagamento) ficam como foram apurados. */
+  const salvarParametrosScore = (novos: ParametrosScore) => {
+    const antes = dados?.parametrosScore;
+    const aplicados = aplicarParametrosScore(novos);
+    setDados((prev) => (prev ? reconciliarScoresDoMes({ ...prev, parametrosScore: aplicados }) : prev));
+    sincronizar(dbConfiguracoes.salvar('score', aplicados), 'parâmetros do score');
+    const rotulos: Record<keyof ParametrosScore, string> = {
+      limiteVerde: 'Início da Zona Verde (pontos)',
+      limiteCinza: 'Início da Zona Cinza (pontos)',
+      pagamentoVerde: 'Pagamento na Zona Verde (%)',
+      pagamentoCinza: 'Pagamento na Zona Cinza (%)',
+      pagamentoMinimo: 'Pagamento mínimo da NF (%)',
+      deducaoPasso: 'Passo da dedução (pontos)',
+      deducaoMaxima: 'Dedução máxima (pontos)',
+    };
+    const detalhes = (Object.keys(rotulos) as (keyof ParametrosScore)[])
+      .filter((k) => !antes || antes[k] !== aplicados[k])
+      .map((k) => ({ campo: rotulos[k], de: antes ? String(antes[k]) : undefined, para: String(aplicados[k]) }));
+    if (detalhes.length) registrarLog('editou', 'Parâmetros do score', 'Alterou os parâmetros do cálculo do score e do pagamento.', { detalhes });
+  };
+
   const addUsuario = (u: Usuario) => {
     setDados((prev) => (prev ? { ...prev, usuarios: [...prev.usuarios, u] } : prev));
     sincronizar(dbUsuarios.inserir(u), `novo usuário ${u.email}`);
@@ -1059,6 +1102,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
           para: rotulo(patch.contratosPermitidos.length),
         });
       }
+    }
+    if (patch.registraEmTodosContratos !== undefined && !!patch.registraEmTodosContratos !== !!usuarioAntes?.registraEmTodosContratos) {
+      detalhesUsuario.push({
+        campo: 'Registra nos demais contratos',
+        de: usuarioAntes?.registraEmTodosContratos ? 'sim' : 'não (só consulta)',
+        para: patch.registraEmTodosContratos ? 'sim' : 'não (só consulta)',
+      });
     }
     // A senha nunca é gravada no log — só o aviso de que foi trocada.
     if (patch.senha !== undefined && patch.senha !== usuarioAntes?.senha) detalhesUsuario.push({ campo: 'Senha', para: 'alterada' });
@@ -1150,38 +1200,32 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const podeEditar = (pagina: PaginaKey): boolean => !!perfilEfetivo?.permissoes[pagina]?.editar;
   const podeExcluir = (pagina: PaginaKey): boolean => !!perfilEfetivo?.permissoes[pagina]?.excluir;
 
-  /** Dados já limitados aos contratos que o usuário logado acompanha (ver `Usuario.contratosPermitidos`).
-   * Sem limite (lista vazia) ou sendo Administrador, devolve tudo. As gravações continuam usando
-   * `dados` inteiro — só o que as telas enxergam é filtrado. */
+  /** O usuário logado pode registrar/editar neste contrato? Todos CONSULTAM todos os contratos; a atuação
+   * (registrar ocorrência, editar, informar NF) fica nos contratos marcados no cadastro do usuário, a não
+   * ser que o Administrador tenha liberado "registrar em todos". Sem contratos marcados = atua em todos. */
+  const podeAtuarNoContrato = (contratoId: string): boolean => {
+    if (ehAdministradorReal) return true;
+    const marcados = usuarioAtual?.contratosPermitidos ?? [];
+    if (marcados.length === 0 || usuarioAtual?.registraEmTodosContratos) return true;
+    return marcados.includes(contratoId);
+  };
+
+  /** Dados que as telas enxergam: tudo, para todos (leitura entre unidades). */
   const visivel = useMemo(() => {
     if (!dados) return null;
-    const permitidos = usuarioAtual?.contratosPermitidos ?? [];
-    if (ehAdministradorReal || permitidos.length === 0) {
-      return { contratos: dados.contratos, fornecedores: dados.fornecedores, ocorrencias: dados.ocorrencias, medicoes: dados.medicoes };
-    }
-    const ids = new Set(permitidos);
-    const contratos = dados.contratos.filter((c) => ids.has(c.id));
-    const fornecedoresDosContratos = new Set(contratos.map((c) => c.fornecedorId));
-    const fornecedoresComContrato = new Set(dados.contratos.map((c) => c.fornecedorId));
-    return {
-      contratos,
-      // Também aparece o fornecedor que o próprio usuário cadastrou e ainda não tem contrato.
-      fornecedores: dados.fornecedores.filter(
-        (f) => fornecedoresDosContratos.has(f.id) || (!fornecedoresComContrato.has(f.id) && !!usuarioAtual && f.criadoPor === usuarioAtual.nome),
-      ),
-      ocorrencias: dados.ocorrencias.filter((o) => !!o.contratoId && ids.has(o.contratoId)),
-      medicoes: dados.medicoes.filter((m) => ids.has(m.contratoId)),
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dados, usuarioAtualId, ehAdministradorReal]);
+    return { contratos: dados.contratos, fornecedores: dados.fornecedores, ocorrencias: dados.ocorrencias, medicoes: dados.medicoes };
+  }, [dados]);
 
   const notificacoes = useMemo<Notificacao[]>(() => {
     if (!dados || !visivel) return [];
+    // Avisos só dos contratos em que a pessoa atua (os demais ela apenas consulta).
+    const meusContratos = visivel.contratos.filter((c) => podeAtuarNoContrato(c.id));
+    const meusIds = new Set(meusContratos.map((c) => c.id));
     const base = [
-      ...gerarNotificacoesVigencia(visivel.contratos),
-      ...gerarNotificacoesTreinamento(visivel.ocorrencias, dados.indicadores),
+      ...gerarNotificacoesVigencia(meusContratos),
+      ...gerarNotificacoesTreinamento(visivel.ocorrencias.filter((o) => !o.contratoId || meusIds.has(o.contratoId)), dados.indicadores),
       // Só para quem pode abrir a Medição e Pagamento (é lá que o valor é informado).
-      ...(perfilEfetivo?.permissoes.medicao?.ver ? gerarNotificacoesNotaPendente(visivel.contratos, visivel.medicoes) : []),
+      ...(perfilEfetivo?.permissoes.medicao?.ver ? gerarNotificacoesNotaPendente(meusContratos, visivel.medicoes) : []),
     ];
     return base
       .map((n) => ({ ...n, lida: dados.notificacoesLidasIds.includes(n.id) }))
@@ -1189,7 +1233,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         if (a.lida !== b.lida) return a.lida ? 1 : -1;
         return ORDEM_URGENCIA[a.urgencia] - ORDEM_URGENCIA[b.urgencia];
       });
-  }, [dados, visivel, perfilEfetivo]);
+  }, [dados, visivel, perfilEfetivo, usuarioAtualId]);
 
   const value = useMemo<DataContextValue | null>(() => {
     if (!dados || !visivel) return null;
@@ -1248,6 +1292,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
       setModoVisualizacao,
       perfilEfetivo,
       podeVer,
+      parametrosScore: dados.parametrosScore,
+      salvarParametrosScore,
+      podeAtuarNoContrato,
       podeCriar,
       podeEditar,
       podeExcluir,

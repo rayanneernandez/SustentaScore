@@ -280,7 +280,8 @@ export type PaginaKey =
   | 'score'
   | 'medicao'
   | 'usuarios'
-  | 'perfis';
+  | 'perfis'
+  | 'parametros';
 
 /**
  * Permissão de um perfil sobre uma tela específica. `criar`, `editar` e
@@ -333,10 +334,14 @@ export interface Usuario {
   cargo?: string;
   /** Id do `Perfil` que define o que este usuário pode ver e editar. */
   perfilId: string;
-  /** Contratos que este usuário acompanha. Vazio/ausente = vê todos os contratos (comportamento
-   * normal). Com contratos marcados, ele só enxerga esses contratos, os fornecedores deles e as
-   * ocorrências/medições/score deles. O Administrador nunca é limitado por isso. */
+  /** Contratos em que este usuário atua (registra ocorrências, edita, informa NF). Vazio/ausente =
+   * atua em todos (comportamento normal). Todos os usuários CONSULTAM todos os contratos, de todas
+   * as unidades — o intuito do sistema é a troca de experiências entre fiscais e gestores.
+   * O Administrador nunca é limitado por isso. */
   contratosPermitidos?: string[];
+  /** Definido pelo Administrador: com contratos marcados, `true` libera também registrar/editar nos
+   * demais contratos; `false`/ausente deixa os demais só para consulta. */
+  registraEmTodosContratos?: boolean;
 }
 
 /** Tipo de ação registrada na tela de Logs. */

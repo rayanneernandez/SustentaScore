@@ -2,11 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { PieChart, Pie, Cell } from 'recharts';
 import { useData } from '../context/DataContext';
 import { numeroComAno } from '../utils/texto';
-import { PAGAMENTO_MINIMO_NF, SCORE_INICIAL_MES, SCORE_ZONA_PRETA, periodoParaChave } from '../utils/score';
+import { PAGAMENTO_MINIMO_NF, SCORE_INICIAL_MES, SCORE_ZONA_PRETA, faixaDoScore, pagamentoDaFaixa, periodoParaChave } from '../utils/score';
 
 function getFaixa(score: number): { label: string; color: string; pct: string } {
-  if (score >= 450) return { label: 'Zona Verde', color: '#3D5C3E', pct: '100% do pagamento' };
-  if (score >= 350) return { label: 'Zona Cinza', color: '#9CA3AF', pct: '95% do pagamento' };
+  const faixa = faixaDoScore(score);
+  if (faixa === 'verde') return { label: 'Zona Verde', color: '#3D5C3E', pct: `${pagamentoDaFaixa('verde')}% do pagamento` };
+  if (faixa === 'cinza') return { label: 'Zona Cinza', color: '#9CA3AF', pct: `${pagamentoDaFaixa('cinza')}% do pagamento` };
   return { label: 'Zona Preta', color: '#1F2937', pct: `${PAGAMENTO_MINIMO_NF}% do pagamento (mínimo) + sanções` };
 }
 
@@ -204,7 +205,7 @@ export default function CalculoScore() {
         {/* Detalhamento */}
         <div className="score-detail-card">
           <h3 className="score-card-title">Detalhamento — {contrato.fornecedorNome}</h3>
-          <p className="score-contract-num">{numeroComAno(contrato)}</p>
+          <p className="score-contract-num">{numeroComAno(contrato)}{contrato.unidade ? ` · ${contrato.unidade}` : ''}</p>
           {contrato.status === 'inativo' && (
             <p className="form-hint form-hint--muted" style={{ marginTop: -4, marginBottom: 8 }}>
               Contrato inativo — dados exibidos apenas como histórico de desempenho, sem impacto no score atual do fornecedor.

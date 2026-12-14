@@ -12,6 +12,7 @@ import MedicaoPagamento from './pages/MedicaoPagamento';
 import Usuarios from './pages/Usuarios';
 import Perfis from './pages/Perfis';
 import Logs from './pages/Logs';
+import ParametrosScore from './pages/ParametrosScore';
 import Login from './pages/Login';
 import { DataProvider, useData } from './context/DataContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -31,6 +32,7 @@ const ROTA_DE: Record<PaginaKey, string> = {
   usuarios: '/usuarios',
   perfis: '/perfis',
   logs: '/logs',
+  parametros: '/parametros',
 };
 
 /**
@@ -77,6 +79,7 @@ function AppRoutes() {
         <Route path="usuarios" element={<RotaProtegida pagina="usuarios"><Usuarios /></RotaProtegida>} />
         <Route path="perfis" element={<RotaProtegida pagina="perfis"><Perfis /></RotaProtegida>} />
         <Route path="logs" element={<RotaProtegida pagina="logs"><Logs /></RotaProtegida>} />
+        <Route path="parametros" element={<RotaProtegida pagina="parametros"><ParametrosScore /></RotaProtegida>} />
       </Route>
     </Routes>
   );

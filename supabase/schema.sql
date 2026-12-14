@@ -443,3 +443,16 @@ where not (permissoes ? 'contratos') and (permissoes ? 'cadastro');
 -- Seguro rodar mais de uma vez. Rode ANTES de usar o campo "Contratos que este usuário acompanha".
 -- Lista de ids de contrato; vazio/nulo = o usuário vê todos os contratos (comportamento normal).
 alter table usuarios add column if not exists contratos_permitidos jsonb;
+
+-- ── Migração (dez/2026): leitura entre unidades + parâmetros do score ────────
+-- Seguro rodar mais de uma vez. Rode ANTES de usar "Também pode registrar nos demais contratos"
+-- (cadastro de usuário) e a tela "Parâmetros do Score".
+alter table usuarios add column if not exists registra_em_todos_contratos boolean;
+
+create table if not exists configuracoes (
+  id text primary key,
+  valor jsonb not null
+);
+alter table configuracoes enable row level security;
+drop policy if exists "acesso_total_anon" on configuracoes;
+create policy "acesso_total_anon" on configuracoes for all to anon, authenticated using (true) with check (true);

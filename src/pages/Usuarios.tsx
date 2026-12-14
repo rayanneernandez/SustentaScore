@@ -5,7 +5,7 @@ import { PERFIL_ADMIN_ID, PERFIL_COLABORADOR_ID } from '../config/sistema';
 import SeletorContratos from '../components/SeletorContratos';
 import type { Usuario } from '../types';
 
-const formUsuarioVazio = { nome: '', email: '', senha: '', cargo: '', perfilId: '', contratosPermitidos: [] as string[] };
+const formUsuarioVazio = { nome: '', email: '', senha: '', cargo: '', perfilId: '', contratosPermitidos: [] as string[], registraEmTodosContratos: false };
 
 export default function Usuarios() {
   const {
@@ -56,7 +56,7 @@ export default function Usuarios() {
 
   const abrirEditarUsuario = (u: Usuario) => {
     setUsuarioEditando(u);
-    setFormUsuario({ nome: u.nome, email: u.email, senha: '', cargo: u.cargo ?? '', perfilId: u.perfilId, contratosPermitidos: u.contratosPermitidos ?? [] });
+    setFormUsuario({ nome: u.nome, email: u.email, senha: '', cargo: u.cargo ?? '', perfilId: u.perfilId, contratosPermitidos: u.contratosPermitidos ?? [], registraEmTodosContratos: !!u.registraEmTodosContratos });
     setErroUsuario('');
     setShowModalUsuario(true);
   };
@@ -82,6 +82,7 @@ export default function Usuarios() {
     if (usuarioEditando) {
       updateUsuario(usuarioEditando.id, {
         contratosPermitidos,
+        registraEmTodosContratos: formUsuario.registraEmTodosContratos,
         nome: formUsuario.nome.trim(),
         email: formUsuario.email.trim(),
         cargo: formUsuario.cargo.trim() || undefined,
@@ -101,6 +102,7 @@ export default function Usuarios() {
         cargo: formUsuario.cargo.trim() || undefined,
         perfilId: formUsuario.perfilId,
         ...(contratosPermitidos.length ? { contratosPermitidos } : {}),
+        ...(formUsuario.registraEmTodosContratos ? { registraEmTodosContratos: true } : {}),
       });
     }
     setShowModalUsuario(false);
@@ -157,8 +159,10 @@ export default function Usuarios() {
                       {nomePerfilDe(u.perfilId)}
                     </span>
                     {u.perfilId !== PERFIL_ADMIN_ID && !!u.contratosPermitidos?.length && (
-                      <span className="usuario-restrito" title="Este usuário só enxerga os contratos marcados no cadastro dele.">
-                        Só {u.contratosPermitidos.length} contrato{u.contratosPermitidos.length !== 1 ? 's' : ''}
+                      <span className="usuario-restrito" title="Consulta todos os contratos; registra e edita só nos marcados no cadastro dele (a não ser que esteja liberado nos demais).">
+                        {u.registraEmTodosContratos
+                          ? 'Consulta e registra em todos'
+                          : `Registra em ${u.contratosPermitidos.length} contrato${u.contratosPermitidos.length !== 1 ? 's' : ''} · consulta os demais`}
                       </span>
                     )}
                   </td>
@@ -253,10 +257,10 @@ export default function Usuarios() {
 
             {formUsuario.perfilId !== PERFIL_ADMIN_ID && (
               <div className="form-group form-group--full">
-                <label className="form-label">Contratos que este usuário acompanha (opcional)</label>
+                <label className="form-label">Contratos em que este usuário atua (opcional)</label>
                 <span className="form-hint form-hint--muted">
-                  Sem nenhum marcado, ele vê todos os contratos. Marcando, ele só enxerga esses contratos, os fornecedores
-                  deles e as ocorrências, medições e scores deles. As telas que ele acessa continuam definidas pelo perfil.
+                  Todos os usuários consultam todos os contratos, de todas as unidades (para trocar experiências). Aqui você define
+                  em quais contratos ele registra ocorrências, edita e informa a NF. Sem nenhum marcado, ele atua em todos.
                 </span>
                 <div style={{ marginTop: 6 }}>
                   <SeletorContratos
@@ -266,6 +270,16 @@ export default function Usuarios() {
                     onChange={(ids) => setFormUsuario((p) => ({ ...p, contratosPermitidos: ids }))}
                   />
                 </div>
+                {formUsuario.contratosPermitidos.length > 0 && (
+                  <label className="usuario-liberar-todos">
+                    <input
+                      type="checkbox"
+                      checked={formUsuario.registraEmTodosContratos}
+                      onChange={(e) => setFormUsuario((p) => ({ ...p, registraEmTodosContratos: e.target.checked }))}
+                    />
+                    <span>Também pode registrar e editar nos demais contratos (sem isso, nos demais ele só consulta)</span>
+                  </label>
+                )}
               </div>
             )}
 

@@ -8,7 +8,7 @@ import { useData } from '../context/DataContext';
 import { capitalizarPalavras, numeroComAno, rotuloAutoria } from '../utils/texto';
 import { baixarManualAspectos } from '../utils/manualAspectos';
 import { TAMANHO_MAX_ANEXO, MAX_ANEXOS_POR_ENVIO, arquivosParaAnexos } from '../utils/anexos';
-import { hojeISO, rotuloDoAnoMes } from '../utils/score';
+import { deducaoPadrao, hojeISO, opcoesDeducao, rotuloDoAnoMes } from '../utils/score';
 import type { Ocorrencia, TipoRegistroOcorrencia } from '../types';
 
 function formatDate(dateStr: string) {
@@ -17,8 +17,6 @@ function formatDate(dateStr: string) {
   return `${parseInt(day)} de ${months[parseInt(month) - 1]}. de ${year}`;
 }
 
-/** Valores permitidos de dedução: de 25 em 25, até o máximo do score (500). */
-const OPCOES_DEDUCAO = Array.from({ length: 20 }, (_, i) => (i + 1) * 25);
 
 function criarFormVazio() {
   return {
@@ -30,7 +28,7 @@ function criarFormVazio() {
     // Data em que a ocorrência aconteceu — é ela que define em qual mês a dedução é aplicada.
     data: hojeISO(),
     /** Pontos a deduzir: nunca 0 — mínimo 1. Fica '' enquanto a pessoa apaga para digitar outro valor. */
-    deducao: 25 as number | '',
+    deducao: deducaoPadrao() as number | '',
     tipoRegistro: 'ocorrencia' as TipoRegistroOcorrencia,
     /** Só usado em Aspectos de desempenho coletivo (`Indicador.impactoColetivo`): marca que
      * a pessoa quer descontar pontos mesmo assim (situação excepcional causada pelo fornecedor). */
@@ -43,7 +41,7 @@ function criarFormVazio() {
 
 export default function Ocorrencias() {
   const {
-    fornecedores, contratos, ocorrencias, addOcorrencia, indicadores,
+    fornecedores, contratos, ocorrencias, addOcorrencia, indicadores, podeAtuarNoContrato,
     eixosPDLS, indicadoresPDLS, indicadoresPDLSDe, podeCriar: podeCriarPagina, podeVer,
   } = useData();
   const podeCriar = podeCriarPagina('ocorrencias');
@@ -84,7 +82,10 @@ export default function Ocorrencias() {
     return true;
   });
 
-  const contratosDoFornecedorSelecionado = contratos.filter((c) => c.fornecedorId === form.fornecedorId);
+  // Todos consultam todos os contratos; registrar ocorrência só nos contratos em que a pessoa atua.
+  const contratosParaRegistrar = contratos.filter((c) => podeAtuarNoContrato(c.id));
+  const fornecedoresParaRegistrar = fornecedores.filter((f) => contratosParaRegistrar.some((c) => c.fornecedorId === f.id));
+  const contratosDoFornecedorSelecionado = contratosParaRegistrar.filter((c) => c.fornecedorId === form.fornecedorId);
   const contratoSelecionado = contratos.find((c) => c.id === form.contratoId);
   const fornecedorDoForm = fornecedores.find((f) => f.id === form.fornecedorId);
   const cnpjDe = (fornecedorId?: string) => fornecedores.find((f) => f.id === fornecedorId)?.cnpj;
@@ -151,12 +152,12 @@ export default function Ocorrencias() {
 
   const numeroDoContrato = (contratoId?: string) => {
     const c = contratos.find((x) => x.id === contratoId);
-    return c ? numeroComAno(c) : '—';
+    return c ? `${numeroComAno(c)}${c.unidade ? ` · ${c.unidade}` : ''}` : '—';
   };
 
   /** Escolheu o fornecedor: se ele só tem um contrato, o contrato já vem selecionado. */
   const escolherFornecedor = (fornecedorId: string) => {
-    const doFornecedor = contratos.filter((c) => c.fornecedorId === fornecedorId);
+    const doFornecedor = contratosParaRegistrar.filter((c) => c.fornecedorId === fornecedorId);
     const unico = doFornecedor.length === 1 ? doFornecedor[0] : undefined;
     const permitidos = unico?.aspectosIds;
     setErroJustificativa(false);
@@ -164,7 +165,7 @@ export default function Ocorrencias() {
       const base = { ...p, fornecedorId, contratoId: unico?.id ?? '', registradoPor: '' };
       const perdeAspecto = !!p.indicadorId && !!permitidos && !permitidos.includes(p.indicadorId);
       return perdeAspecto
-        ? { ...base, indicadorId: '', eixoPDLSId: '', ...(aspectoColetivo ? { tipoRegistro: 'ocorrencia' as TipoRegistroOcorrencia, deducao: 25, deducaoManual: false, justificativa: '' } : {}) }
+        ? { ...base, indicadorId: '', eixoPDLSId: '', ...(aspectoColetivo ? { tipoRegistro: 'ocorrencia' as TipoRegistroOcorrencia, deducao: deducaoPadrao(), deducaoManual: false, justificativa: '' } : {}) }
         : base;
     });
   };
@@ -172,7 +173,7 @@ export default function Ocorrencias() {
   /** Abre o formulário; havendo um único fornecedor, já vem selecionado (e o contrato, se ele só tiver um). */
   const abrirModal = () => {
     setShowModal(true);
-    if (fornecedores.length === 1) escolherFornecedor(fornecedores[0].id);
+    if (fornecedoresParaRegistrar.length === 1) escolherFornecedor(fornecedoresParaRegistrar[0].id);
   };
 
   const handleAdd = async () => {
@@ -227,7 +228,12 @@ export default function Ocorrencias() {
             Manual de aspectos (PDF)
           </button>
           {podeCriar && (
-            <button className="btn-primary" onClick={abrirModal}>
+            <button
+              className="btn-primary"
+              onClick={abrirModal}
+              disabled={contratosParaRegistrar.length === 0}
+              title={contratosParaRegistrar.length === 0 ? 'Você não atua em nenhum contrato — peça ao administrador para liberar' : undefined}
+            >
               <Plus size={16} />
               Nova Ocorrência
             </button>
@@ -433,7 +439,7 @@ export default function Ocorrencias() {
                         ...p,
                         deducaoManual: marcado,
                         tipoRegistro: marcado ? 'ocorrencia' : 'treinamento',
-                        deducao: marcado ? 25 : 0,
+                        deducao: marcado ? deducaoPadrao() : 0,
                         justificativa: marcado ? p.justificativa : '',
                       }));
                     }}
@@ -499,7 +505,7 @@ export default function Ocorrencias() {
                 onChange={(e) => escolherFornecedor(e.target.value)}
               >
                 <option value="">Selecione...</option>
-                {fornecedores.map((f) => <option key={f.id} value={f.id}>{f.nome}{f.cnpj ? ` — CNPJ ${f.cnpj}` : ''}</option>)}
+                {fornecedoresParaRegistrar.map((f) => <option key={f.id} value={f.id}>{f.nome}{f.cnpj ? ` — CNPJ ${f.cnpj}` : ''}</option>)}
               </select>
               {fornecedorDoForm && (
                 <span className="form-hint form-hint--muted">
@@ -521,7 +527,7 @@ export default function Ocorrencias() {
                   setErroJustificativa(false);
                   setForm((p) =>
                     perdeAspecto
-                      ? { ...p, contratoId: e.target.value, indicadorId: '', eixoPDLSId: '', ...(aspectoColetivo ? { tipoRegistro: 'ocorrencia' as TipoRegistroOcorrencia, deducao: 25, deducaoManual: false, justificativa: '' } : {}) }
+                      ? { ...p, contratoId: e.target.value, indicadorId: '', eixoPDLSId: '', ...(aspectoColetivo ? { tipoRegistro: 'ocorrencia' as TipoRegistroOcorrencia, deducao: deducaoPadrao(), deducaoManual: false, justificativa: '' } : {}) }
                       : { ...p, contratoId: e.target.value },
                   );
                 }}
@@ -550,7 +556,7 @@ export default function Ocorrencias() {
                     // dele, volta pro padrão (Ocorrência com 25 pontos) — mas só se o tipo tinha
                     // sido definido por essa trava, nunca sobrescreve uma escolha manual.
                     if (novoColetivo && !aspectoColetivo) return { ...base, tipoRegistro: 'treinamento' as TipoRegistroOcorrencia, deducao: 0, deducaoManual: false, justificativa: '' };
-                    if (!novoColetivo && aspectoColetivo) return { ...base, tipoRegistro: 'ocorrencia' as TipoRegistroOcorrencia, deducao: 25, deducaoManual: false, justificativa: '' };
+                    if (!novoColetivo && aspectoColetivo) return { ...base, tipoRegistro: 'ocorrencia' as TipoRegistroOcorrencia, deducao: deducaoPadrao(), deducaoManual: false, justificativa: '' };
                     return base;
                   });
                 }}
@@ -625,7 +631,7 @@ export default function Ocorrencias() {
                   value={form.deducao}
                   onChange={(e) => setForm({ ...form, deducao: Number(e.target.value) })}
                 >
-                  {OPCOES_DEDUCAO.map((v) => (
+                  {opcoesDeducao().map((v) => (
                     <option key={v} value={v}>{v} pontos</option>
                   ))}
                 </select>

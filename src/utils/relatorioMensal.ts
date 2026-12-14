@@ -1,14 +1,15 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import type { Contrato, Medicao, Ocorrencia } from '../types';
-import { PAGAMENTO_MINIMO_NF, SCORE_INICIAL_MES, calcularValorAPagar, faixaDoScore, periodoParaAnoMes } from './score';
+import { PAGAMENTO_MINIMO_NF, SCORE_INICIAL_MES, SCORE_ZONA_PRETA, calcularValorAPagar, faixaDoScore, periodoParaAnoMes, rotulosFaixas } from './score';
 import { formatarReais } from './moeda';
 
-const NOME_FAIXA: Record<ReturnType<typeof faixaDoScore>, string> = {
-  verde: 'Faixa verde (450 a 500)',
-  cinza: 'Faixa cinza (350 a 449)',
-  preto: 'Zona preta (abaixo de 350)',
-};
+function nomeDaFaixa(faixa: ReturnType<typeof faixaDoScore>): string {
+  const r = rotulosFaixas();
+  if (faixa === 'verde') return `Faixa verde (${r.verde.intervalo.replace(' a ', ' a ')})`;
+  if (faixa === 'cinza') return `Faixa cinza (${r.cinza.intervalo})`;
+  return `Zona preta (${r.preto.intervalo.toLowerCase()})`;
+}
 
 function dataBR(iso: string): string {
   const [a, m, d] = iso.slice(0, 10).split('-');
@@ -75,7 +76,7 @@ export function gerarRelatorioMensalPDF({ contrato, medicao, ocorrencias, gerado
     head: [['Score', 'Faixa', 'Pagamento', 'Valor da NF', 'Valor a pagar', 'Status']],
     body: [[
       `${medicao.score} / ${SCORE_INICIAL_MES}`,
-      NOME_FAIXA[faixa],
+      nomeDaFaixa(faixa),
       `${calculo.percentual}%`,
       medicao.valor > 0 ? formatarReais(medicao.valor) : 'não informado',
       medicao.valor > 0 ? formatarReais(calculo.valorAPagar) : '—',
@@ -89,7 +90,7 @@ export function gerarRelatorioMensalPDF({ contrato, medicao, ocorrencias, gerado
   doc.setFontSize(8.5);
   doc.setTextColor(90);
   const notas = [
-    `Pagamento mínimo garantido: ${PAGAMENTO_MINIMO_NF}% do valor da NF. Score abaixo de 350 mantém o pagamento em ${PAGAMENTO_MINIMO_NF}% e aciona as sanções previstas em contrato.`,
+    `Pagamento mínimo garantido: ${PAGAMENTO_MINIMO_NF}% do valor da NF. Score abaixo de ${SCORE_ZONA_PRETA} mantém o pagamento em ${PAGAMENTO_MINIMO_NF}% e aciona as sanções previstas em contrato.`,
     ...(medicao.valor > 0 && calculo.desconto > 0 ? [`Desconto aplicado sobre a NF neste mês: ${formatarReais(calculo.desconto)}.`] : []),
   ];
   for (const nota of notas) {

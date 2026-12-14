@@ -71,14 +71,14 @@ export function ModalContrato({
     ? contratos.find(
         (c) =>
           c.id !== contratoParaEditar?.id &&
-          c.fornecedorId === form.fornId &&
+          (c.unidade ?? '').trim() === form.unidade.trim() &&
           (c.ano ?? '').trim() === form.ano.trim() &&
           normalizarNumero(c.numero) === normalizarNumero(form.numero),
       ) ?? null
     : null;
   const contratoRepetido =
     numeroDuplicado &&
-    numeroDuplicado.fornecedorId === form.fornId &&
+    (numeroDuplicado.unidade ?? '').trim() === form.unidade.trim() &&
     (numeroDuplicado.ano ?? '').trim() === form.ano.trim() &&
     normalizarNumero(numeroDuplicado.numero) === normalizarNumero(form.numero)
       ? numeroDuplicado
@@ -150,7 +150,7 @@ export function ModalContrato({
       return;
     }
     setSalvando(true);
-    const existente = await buscarContratoPorNumero(form.numero, contratoParaEditar?.id, form.fornId, form.ano);
+    const existente = await buscarContratoPorNumero(form.numero, contratoParaEditar?.id, form.unidade, form.ano);
     if (existente) {
       setNumeroDuplicado(existente);
       setSalvando(false);
@@ -308,7 +308,7 @@ export function ModalContrato({
             <input className={`form-input${invalido('numero') ? ' form-input--erro' : ''}`} placeholder="CT-2024/001" value={form.numero} onChange={(e) => set('numero', e.target.value)} />
             {contratoRepetido && (
               <span className="form-hint form-hint--danger">
-                Este fornecedor já tem o contrato {contratoRepetido.numero}{contratoRepetido.ano ? `/${contratoRepetido.ano}` : ''}. O mesmo número só pode repetir em outro fornecedor ou em outro ano.
+                Já existe o contrato {contratoRepetido.numero}{contratoRepetido.ano ? `/${contratoRepetido.ano}` : ''} nesta unidade ({contratoRepetido.unidade}, fornecedor {contratoRepetido.fornecedorNome}). O mesmo número só pode repetir em outra unidade administrativa ou em outro ano.
               </span>
             )}
           </div>
@@ -589,10 +589,10 @@ export function ModalDetalheContrato({
   /** Abre o detalhe só para leitura (usado na aba Fornecedores): esconde editar, prorrogar, status e anexos. */
   somenteConsulta?: boolean;
 }) {
-  const { updateContrato, medicoes, indicadores, ocorrencias, eixosPDLS, fornecedores: todosFornecedores, podeEditar: podeEditarPagina, podeExcluir: podeExcluirPagina } = useData();
+  const { updateContrato, medicoes, indicadores, ocorrencias, eixosPDLS, fornecedores: todosFornecedores, podeEditar: podeEditarPagina, podeExcluir: podeExcluirPagina, podeAtuarNoContrato } = useData();
   const cnpjDoFornecedor = todosFornecedores.find((f) => f.id === contrato.fornecedorId)?.cnpj;
-  const podeEditar = !somenteConsulta && podeEditarPagina('contratos');
-  const podeExcluir = !somenteConsulta && podeExcluirPagina('contratos');
+  const podeEditar = !somenteConsulta && podeEditarPagina('contratos') && podeAtuarNoContrato(contrato.id);
+  const podeExcluir = !somenteConsulta && podeExcluirPagina('contratos') && podeAtuarNoContrato(contrato.id);
   const [mostrarProrrogacao, setMostrarProrrogacao] = useState(false);
   const [confirmandoInativar, setConfirmandoInativar] = useState(false);
   const [aba, setAba] = useState<'detalhes' | 'ocorrencias'>('detalhes');
@@ -723,6 +723,7 @@ export function ModalDetalheContrato({
             <p className="modal-subtitle" style={{ margin: '2px 0 0' }}>
               {contrato.fornecedorNome}
               {cnpjDoFornecedor ? ` · CNPJ ${cnpjDoFornecedor}` : ''}
+              {contrato.unidade ? ` · ${contrato.unidade}` : ''}
               {' · '}
               {contrato.objeto ? capitalizarPalavras(contrato.objeto) : contrato.objeto}
             </p>
@@ -832,6 +833,28 @@ export function ModalDetalheContrato({
               Este contrato está inativo e não é contabilizado no score do fornecedor nem nos indicadores gerenciais.
             </p>
           )}
+        </div>
+
+        {/* Unidade e responsáveis — visível para todos, para facilitar a troca de experiências entre quem fiscaliza */}
+        <div className="detail-block">
+          <p className="form-section-title" style={{ marginTop: 0 }}>Unidade e responsáveis</p>
+          <div className="detalhe-responsaveis">
+            {[
+              ['Unidade Administrativa', contrato.unidade],
+              ['Fiscal Técnico', contrato.fiscalTecnico],
+              ['Fiscal Administrativo', contrato.fiscalAdministrativo],
+              ['Fiscal Substituto', contrato.fiscalSubstituto],
+              ['Gestor do Contrato', contrato.gestor],
+              ['Gestor Substituto', contrato.gestorSubstituto],
+              ['Preposto da empresa', contrato.preposto],
+              ['Cadastrado por', contrato.criadoPor],
+            ].map(([rotulo, valor]) => (
+              <div key={rotulo}>
+                <span className="detail-label">{rotulo}</span>
+                <span className="detail-value">{valor || '—'}</span>
+              </div>
+            ))}
+          </div>
         </div>
 
         {/* Vigência */}

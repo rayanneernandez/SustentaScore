@@ -9,6 +9,7 @@ import {
   BarChart2,
   ShieldCheck,
   ScrollText,
+  SlidersHorizontal,
   HelpCircle,
   LogOut,
   Repeat,
@@ -133,7 +134,7 @@ export default function Sidebar({
       )}
 
       {/* Administração — Usuários e Perfis de Acesso são telas (e permissões) separadas agora */}
-      {(podeVer('usuarios') || podeVer('perfis') || podeVer('logs')) && (
+      {(podeVer('usuarios') || podeVer('perfis') || podeVer('logs') || podeVer('parametros')) && (
         <div className="sidebar-section">
           <span className="sidebar-section-label">ADMINISTRAÇÃO</span>
           <nav className="sidebar-nav">
@@ -177,6 +178,20 @@ export default function Sidebar({
                 <span className="sidebar-nav-num">11</span>
                 <ScrollText size={16} strokeWidth={1.8} />
                 <span className="sidebar-nav-label">Logs de Atividade</span>
+              </NavLink>
+            )}
+            {podeVer('parametros') && (
+              <NavLink
+                to="/parametros"
+                title="Parâmetros do Score"
+                onClick={onClose}
+                className={({ isActive }) =>
+                  `sidebar-nav-item${isActive ? ' sidebar-nav-item--active' : ''}`
+                }
+              >
+                <span className="sidebar-nav-num">12</span>
+                <SlidersHorizontal size={16} strokeWidth={1.8} />
+                <span className="sidebar-nav-label">Parâmetros do Score</span>
               </NavLink>
             )}
           </nav>

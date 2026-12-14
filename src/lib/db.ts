@@ -103,7 +103,7 @@ export const dbContratos = {
   /** Procura direto no banco contratos com este número (sem diferenciar maiúsculas/minúsculas). */
   async buscarPorNumero(numero: string): Promise<Contrato[]> {
     const padrao = numero.trim().replace(/[\\%_]/g, '\\$&');
-    const { data, error } = await supabase.from('contratos').select('*').ilike('numero', padrao).limit(5);
+    const { data, error } = await supabase.from('contratos').select('*').ilike('numero', padrao).limit(100);
     relatarErro('Procurar contrato pelo número', error);
     return (data ?? []).map((linha) => linhaParaObjeto<Contrato>(linha));
   },
@@ -180,5 +180,22 @@ export const dbNotificacoesLidas = {
     if (!ids.length) return;
     const { error } = await supabase.from('notificacoes_lidas').upsert(ids.map((id) => ({ id })));
     relatarErro('Marcar notificações como lidas', error);
+  },
+};
+
+/** Configurações gerais do sistema (hoje: parâmetros do score), guardadas como JSON na tabela `configuracoes`. */
+export const dbConfiguracoes = {
+  /** Devolve null se ainda não houver configuração salva — ou se a tabela ainda não existir (SQL não rodado). */
+  async carregar<T>(id: string): Promise<T | null> {
+    const { data, error } = await supabase.from('configuracoes').select('valor').eq('id', id).maybeSingle();
+    if (error) {
+      console.warn(`Configuração "${id}" não carregada (usando os valores padrão):`, error.message);
+      return null;
+    }
+    return (data?.valor as T | undefined) ?? null;
+  },
+  async salvar(id: string, valor: object): Promise<void> {
+    const { error } = await supabase.from('configuracoes').upsert({ id, valor });
+    relatarErro('Salvar configuração', error);
   },
 };

@@ -22,6 +22,7 @@ export const PAGINAS_SISTEMA: { key: PaginaKey; label: string; num: number }[] =
   { key: 'usuarios', label: 'Usuários', num: 9 },
   { key: 'perfis', label: 'Perfis de Acesso', num: 10 },
   { key: 'logs', label: 'Logs de Atividade', num: 11 },
+  { key: 'parametros', label: 'Parâmetros do Score', num: 12 },
 ];
 
 /**
@@ -44,7 +45,7 @@ export const UNIDADES_ADMINISTRATIVAS: string[] = [
  * padrão do perfil Colaborador (`PERFIS_PADRAO`, abaixo) — são as telas de
  * configuração/estrutura, não do dia a dia operacional.
  */
-export const PAGINAS_ADMINISTRACAO: PaginaKey[] = ['cadastroPdls', 'usuarios', 'perfis', 'logs'];
+export const PAGINAS_ADMINISTRACAO: PaginaKey[] = ['cadastroPdls', 'usuarios', 'perfis', 'logs', 'parametros'];
 
 export const permissoesTotais = (valor: boolean): Perfil['permissoes'] =>
   PAGINAS_SISTEMA.reduce(
