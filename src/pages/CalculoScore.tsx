@@ -250,25 +250,8 @@ export default function CalculoScore() {
               <div key={m.id} className="score-history-row">
                 <div className="history-period">{m.periodo}</div>
                 <div className="history-meta">Score: {m.score} · {Math.max(regras.pagamentoMinimo, m.pagamento)}% do pagamento · {m.ocorrencias} ocorrência{m.ocorrencias !== 1 ? 's' : ''}</div>
-                <div className={`history-status history-status--${m.status}`}>
-                  {m.status === 'liberado' ? 'Liberado' : m.status === 'pendente' ? 'Pendente' : 'Bloqueado'}
-                </div>
               </div>
             ))}
-            <ul className="status-legenda" aria-label="O que significa cada status">
-              <li>
-                <span className="history-status history-status--liberado">Liberado</span>
-                Score a partir de {regras.limiteCinza} (zona verde ou cinza): a NF é paga conforme a faixa.
-              </li>
-              <li>
-                <span className="history-status history-status--bloqueado">Bloqueado</span>
-                Score abaixo de {regras.limiteCinza} (zona preta): o pagamento fica no mínimo de {regras.pagamentoMinimo}% da NF.
-              </li>
-              <li>
-                <span className="history-status history-status--pendente">Pendente</span>
-                Mês ainda sem definição de pagamento.
-              </li>
-            </ul>
           </div>
         </div>
       </div>
