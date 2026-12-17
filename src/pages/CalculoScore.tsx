@@ -2,17 +2,18 @@ import { useEffect, useMemo, useState } from 'react';
 import { PieChart, Pie, Cell } from 'recharts';
 import { useData } from '../context/DataContext';
 import { numeroComAno } from '../utils/texto';
-import { PAGAMENTO_MINIMO_NF, SCORE_INICIAL_MES, SCORE_ZONA_PRETA, faixaDoScore, pagamentoDaFaixa, periodoParaChave } from '../utils/score';
+import { SCORE_INICIAL_MES, faixaDoScore, pagamentoDaFaixa, periodoParaChave } from '../utils/score';
+import type { ParametrosScore } from '../types';
 
-function getFaixa(score: number): { label: string; color: string; pct: string } {
-  const faixa = faixaDoScore(score);
-  if (faixa === 'verde') return { label: 'Zona Verde', color: '#3D5C3E', pct: `${pagamentoDaFaixa('verde')}% do pagamento` };
-  if (faixa === 'cinza') return { label: 'Zona Cinza', color: '#9CA3AF', pct: `${pagamentoDaFaixa('cinza')}% do pagamento` };
-  return { label: 'Zona Preta', color: '#1F2937', pct: `${PAGAMENTO_MINIMO_NF}% do pagamento (mínimo)` };
+function getFaixa(score: number, regras: ParametrosScore): { label: string; color: string; pct: string } {
+  const faixa = faixaDoScore(score, regras);
+  if (faixa === 'verde') return { label: 'Zona Verde', color: '#3D5C3E', pct: `${pagamentoDaFaixa('verde', regras)}% do pagamento` };
+  if (faixa === 'cinza') return { label: 'Zona Cinza', color: '#9CA3AF', pct: `${pagamentoDaFaixa('cinza', regras)}% do pagamento` };
+  return { label: 'Zona Preta', color: '#1F2937', pct: `${regras.pagamentoMinimo}% do pagamento (mínimo)` };
 }
 
 export default function CalculoScore() {
-  const { contratos: todosContratos, medicoes } = useData();
+  const { contratos: todosContratos, medicoes, regrasDoContrato } = useData();
 
   // Contratos inativos continuam aparecendo aqui, marcados como "(Inativo — histórico)"
   // — servem como informação gerencial para futuras contratações, mas não entram no
@@ -105,8 +106,10 @@ export default function CalculoScore() {
   // Total de deduções = o que foi descontado dos 500 pontos iniciais — não `ocorrências × 25`,
   // porque a dedução de cada ocorrência é registrada na hora (25 por padrão, mas editável).
   const deducaoTotal = Math.max(0, SCORE_INICIAL_MES - score);
-  const pagamentoPct = Math.max(PAGAMENTO_MINIMO_NF, medicao?.pagamento ?? contrato?.pagamento ?? 0);
-  const faixa = getFaixa(score);
+  // Regras do contrato (faixas, pagamento e trava mínima) — definidas no cadastro de cada contrato.
+  const regras = regrasDoContrato(contrato);
+  const pagamentoPct = Math.max(regras.pagamentoMinimo, medicao?.pagamento ?? contrato?.pagamento ?? 0);
+  const faixa = getFaixa(score, regras);
 
   const donutData = [
     { value: score, color: faixa.color },
@@ -234,9 +237,9 @@ export default function CalculoScore() {
               <strong>{pagamentoPct}%</strong>
             </div>
           </div>
-          {score < SCORE_ZONA_PRETA && (
+          {score < regras.limiteCinza && (
             <p className="form-hint form-hint--muted" style={{ marginTop: 8 }}>
-              Score abaixo de {SCORE_ZONA_PRETA}: o pagamento da NF fica travado em {PAGAMENTO_MINIMO_NF}% (nunca abaixo disso).
+              Score abaixo de {regras.limiteCinza}: o pagamento da NF fica travado em {regras.pagamentoMinimo}% (nunca abaixo disso).
             </p>
           )}
 
@@ -246,12 +249,26 @@ export default function CalculoScore() {
             {historicoAsc.map((m) => (
               <div key={m.id} className="score-history-row">
                 <div className="history-period">{m.periodo}</div>
-                <div className="history-meta">Score: {m.score} · {Math.max(PAGAMENTO_MINIMO_NF, m.pagamento)}% do pagamento · {m.ocorrencias} ocorrência{m.ocorrencias !== 1 ? 's' : ''}</div>
+                <div className="history-meta">Score: {m.score} · {Math.max(regras.pagamentoMinimo, m.pagamento)}% do pagamento · {m.ocorrencias} ocorrência{m.ocorrencias !== 1 ? 's' : ''}</div>
                 <div className={`history-status history-status--${m.status}`}>
                   {m.status === 'liberado' ? 'Liberado' : m.status === 'pendente' ? 'Pendente' : 'Bloqueado'}
                 </div>
               </div>
             ))}
+            <ul className="status-legenda" aria-label="O que significa cada status">
+              <li>
+                <span className="history-status history-status--liberado">Liberado</span>
+                Score a partir de {regras.limiteCinza} (zona verde ou cinza): a NF é paga conforme a faixa.
+              </li>
+              <li>
+                <span className="history-status history-status--bloqueado">Bloqueado</span>
+                Score abaixo de {regras.limiteCinza} (zona preta): o pagamento fica no mínimo de {regras.pagamentoMinimo}% da NF.
+              </li>
+              <li>
+                <span className="history-status history-status--pendente">Pendente</span>
+                Mês ainda sem definição de pagamento.
+              </li>
+            </ul>
           </div>
         </div>
       </div>

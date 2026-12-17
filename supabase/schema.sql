@@ -460,3 +460,8 @@ create policy "acesso_total_anon" on configuracoes for all to anon, authenticate
 -- Consulta de contratos definida pelo administrador (por usuário)
 alter table usuarios add column if not exists consulta_todos_contratos boolean;
 alter table usuarios add column if not exists contratos_consulta jsonb;
+
+-- ── Migração (17/12/2026): regras de faixa/pagamento/dedução por contrato ────
+-- Seguro rodar mais de uma vez. Rode ANTES de usar a versão nova do sistema.
+-- Guarda as regras de pontuação de cada contrato (definidas no cadastro, fixas depois).
+alter table contratos add column if not exists regras_score jsonb;

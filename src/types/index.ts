@@ -1,5 +1,25 @@
 export type ScoreFaixa = 'verde' | 'cinza' | 'preto';
 
+/**
+ * Regras de pontuação e pagamento de um contrato: onde começa cada zona, o % da NF pago em cada uma
+ * e os valores de dedução. São definidas por quem cadastra o contrato (Administrador) e ficam fixas
+ * depois — contratos diferentes podem ter regras diferentes.
+ */
+export interface ParametrosScore {
+  /** A partir deste score, Zona Verde. */
+  limiteVerde: number;
+  /** A partir deste score (e abaixo do verde), Zona Cinza; abaixo dele, Zona Preta. */
+  limiteCinza: number;
+  /** % do valor da NF pago na Zona Verde / Cinza. */
+  pagamentoVerde: number;
+  pagamentoCinza: number;
+  /** % mínimo pago da NF — Zona Preta e piso de qualquer faixa. */
+  pagamentoMinimo: number;
+  /** Passo e teto das deduções de uma ocorrência (ex.: de 25 em 25, de 25 a 500). */
+  deducaoPasso: number;
+  deducaoMaxima: number;
+}
+
 export interface Fornecedor {
   id: string;
   nome: string;
@@ -49,6 +69,9 @@ export interface Anexo {
 
 export interface Contrato {
   id: string;
+  /** Regras de pontuação/pagamento deste contrato, definidas no cadastro e fixas depois. Ausente em contratos
+   * antigos: valem então as regras padrão do sistema vigentes até a primeira alteração delas. */
+  regrasScore?: ParametrosScore;
   fornecedorId: string;
   fornecedorNome: string;
   numero: string;

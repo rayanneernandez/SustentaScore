@@ -23,7 +23,6 @@ import {
   Users,
   Gauge,
   CalendarCheck,
-  DollarSign,
   ClipboardCheck,
   ChevronDown,
   ChevronUp,
@@ -38,7 +37,8 @@ import {
   FileSpreadsheet,
 } from 'lucide-react';
 import { useData } from '../context/DataContext';
-import { PAGAMENTO_MINIMO_NF, mediaDeScores, periodosComMedicao, rotulosFaixas, scoreMedioDoPeriodo } from '../utils/score';
+import { mediaDeScores, periodosComMedicao, regrasIguais, rotulosFaixas, scoreMedioDoPeriodo } from '../utils/score';
+import type { ParametrosScore } from '../types';
 import { useTheme } from '../context/ThemeContext';
 import NotificationBell from '../components/NotificationBell';
 import type { LayoutContext } from '../components/Layout';
@@ -58,8 +58,16 @@ function useTelaEstreita(limite = 640): boolean {
 }
 
 /** Faixas de pagamento e cores — os textos vêm dos Parâmetros do Score (podem ser alterados pelo admin). */
-function montarFaixasPagamento() {
-  const r = rotulosFaixas();
+function montarFaixasPagamento(regras: ParametrosScore | null) {
+  // Cada contrato tem as suas regras. Se os contratos exibidos têm regras diferentes, não há uma faixa única a mostrar.
+  if (!regras) {
+    return [
+      { range: 'Zona verde', percentual: 'conforme o contrato', status: 'Verde', color: 'verde' },
+      { range: 'Zona cinza', percentual: 'conforme o contrato', status: 'Cinza', color: 'cinza' },
+      { range: 'Zona preta', percentual: 'mínimo do contrato (nunca abaixo)', status: 'Preto', color: 'preto' },
+    ];
+  }
+  const r = rotulosFaixas(regras);
   return [
     { range: r.verde.intervalo, percentual: `${r.verde.pagamento}%`, status: 'Verde', color: 'verde' },
     { range: r.cinza.intervalo, percentual: `${r.cinza.pagamento}%`, status: 'Cinza', color: 'cinza' },
@@ -69,8 +77,15 @@ function montarFaixasPagamento() {
 
 // Distribuição dos contratos pelas 3 faixas do sistema — as cores/nomes são configuração de UI,
 // os valores (`value`) são recalculados a partir dos contratos filtrados em `distribuicaoFiltrada`.
-function montarDistribuicaoScore() {
-  const r = rotulosFaixas();
+function montarDistribuicaoScore(regras: ParametrosScore | null) {
+  if (!regras) {
+    return [
+      { name: 'Zona verde', value: 0, color: '#3D5C3E' },
+      { name: 'Zona cinza', value: 0, color: '#9CA3AF' },
+      { name: 'Zona preta', value: 0, color: '#1F2937' },
+    ];
+  }
+  const r = rotulosFaixas(regras);
   return [
     { name: `${r.verde.intervalo} (Verde)`, value: 0, color: '#3D5C3E' },
     { name: `${r.cinza.intervalo} (Cinza)`, value: 0, color: '#9CA3AF' },
@@ -128,10 +143,7 @@ const EXCEL_COR_BORDA = 'FFE2DDD5'; // var(--border)
 export default function Dashboard() {
   const { notifAberto, setNotifAberto } = useOutletContext<LayoutContext>();
   const { tema } = useTheme();
-  const { parametrosScore } = useData();
-  // Textos das faixas seguem os Parâmetros do Score; recalcula quando o admin os altera.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const faixasPagamento = useMemo(montarFaixasPagamento, [parametrosScore]);
+  const { parametrosScore, regrasDoContrato } = useData();
   // Os gráficos (Recharts) desenham texto em SVG com cor fixa via prop `fill` —
   // não seguem var(--text) do CSS sozinhos, então cor de eixo/rótulo precisa
   // ser escolhida aqui conforme o tema, senão fica ilegível no modo escuro
@@ -291,14 +303,13 @@ export default function Dashboard() {
     return mediaDeScores(contratosFiltrados.map((item) => item.score));
   }, [contratosFiltrados]);
 
-  const pagamentoMedio = useMemo(() => {
-    if (!contratosFiltrados.length) {
-      return 0;
-    }
-
-    const total = contratosFiltrados.reduce((sum, item) => sum + Math.max(PAGAMENTO_MINIMO_NF, item.pagamento), 0);
-    return Math.round(total / contratosFiltrados.length);
-  }, [contratosFiltrados]);
+  // Regras de faixa/pagamento comuns a todos os contratos do filtro (null = contratos com regras diferentes).
+  const regrasComuns = useMemo(() => {
+    const lista = contratosFiltrados.map((c) => regrasDoContrato(c));
+    if (!lista.length) return parametrosScore;
+    return lista.every((r) => regrasIguais(r, lista[0])) ? lista[0] : null;
+  }, [contratosFiltrados, parametrosScore, regrasDoContrato]);
+  const faixasPagamento = useMemo(() => montarFaixasPagamento(regrasComuns), [regrasComuns]);
 
   const fornecedoresAvaliados = useMemo(
     () => new Set(contratosFiltrados.map((item) => item.fornecedorId)).size,
@@ -314,18 +325,18 @@ export default function Dashboard() {
       { verde: 0, cinza: 0, preto: 0 },
     );
 
-    return montarDistribuicaoScore().map((item) => {
-      if (item.name.includes('Verde')) {
+    return montarDistribuicaoScore(regrasComuns).map((item, idx) => {
+      if (idx === 0) {
         return { ...item, value: totais.verde };
       }
 
-      if (item.name.includes('Cinza')) {
+      if (idx === 1) {
         return { ...item, value: totais.cinza };
       }
 
       return { ...item, value: totais.preto };
     });
-  }, [contratosFiltrados, parametrosScore]);
+  }, [contratosFiltrados, regrasComuns]);
 
   /**
    * Contratos com Registro por Unidade (%): contratos com pelo menos UM registro (ocorrência ou orientação)
@@ -543,7 +554,6 @@ export default function Dashboard() {
         ['Fornecedores avaliados', String(fornecedoresAvaliados)],
         ['Score médio', `${scoreMedio} de 500 pontos`],
         ['Contratos avaliados no mês', `${contratosFiltrados.length} (em ${labelPeriodo})`],
-        ['Pagamento médio', `${pagamentoMedio}%`],
         ['Contratos com registro por unidade (%)', `${registroPorUnidade.pct}% (${registroPorUnidade.com} de ${registroPorUnidade.total} contratos)`],
       ],
     });
@@ -964,12 +974,6 @@ export default function Dashboard() {
           <div className="kpi-value">{contratosFiltrados.length}</div>
           <div className="kpi-label">Avaliados em {labelPeriodo}</div>
           <div className="kpi-title">CONTRATOS NO MÊS</div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-icon"><DollarSign size={24} strokeWidth={1.5} /></div>
-          <div className="kpi-value">{pagamentoMedio}%</div>
-          <div className="kpi-label" title="Média do percentual da NF a pagar de cada contrato, conforme a faixa em que ele está. Não é o score dividido por 500.">média do % da NF a pagar por faixa</div>
-          <div className="kpi-title">PAGAMENTO MÉDIO</div>
         </div>
         <div className="kpi-card">
           <div className="kpi-icon"><ClipboardCheck size={24} strokeWidth={1.5} /></div>

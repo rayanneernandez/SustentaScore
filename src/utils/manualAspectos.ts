@@ -155,16 +155,17 @@ export function gerarManualAspectosPDF({ indicadores, eixosPDLS, indicadoresPDLS
     y += 2.5;
   });
   y += 2;
-  garantir(24);
+  garantir(29);
   preencher(BEGE);
   traco(BORDA);
-  doc.roundedRect(M, y, LARG, 21, 1.5, 1.5, 'FD');
+  doc.roundedRect(M, y, LARG, 26, 1.5, 1.5, 'FD');
   fonte('bold', 9.5, TEXTO);
   doc.text('Pontuação e pagamento', M + 4, y + 6);
   fonte('normal', 9, [70, 70, 70]);
   doc.text(`O score de cada contrato recomeça em ${SCORE_INICIAL_MES} a cada mês e as deduções do mês vão descontando a partir daí.`, M + 4, y + 11.5);
   doc.text(`De ${parametrosScoreAtuais().limiteVerde} a ${SCORE_INICIAL_MES} pontos: ${parametrosScoreAtuais().pagamentoVerde}% da NF  |  de ${parametrosScoreAtuais().limiteCinza} a ${parametrosScoreAtuais().limiteVerde - 1}: ${parametrosScoreAtuais().pagamentoCinza}%  |  abaixo de ${parametrosScoreAtuais().limiteCinza}: ${PAGAMENTO_MINIMO_NF}% (mínimo garantido).`, M + 4, y + 16.5);
-  y += 28;
+  doc.text('Valores padrão: cada contrato pode ter faixas e percentuais próprios, definidos no seu cadastro.', M + 4, y + 21.5);
+  y += 33;
 
   // ── Organização dos dados ────────────────────────────────────────
   const eixosOrdenados = [...eixosPDLS].sort((a, b) => a.numero - b.numero);

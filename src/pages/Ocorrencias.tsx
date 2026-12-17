@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Plus, ChevronDown, ChevronUp, Filter, X, Trash2,
+  Plus, ChevronDown, ChevronUp, Filter, X, Trash2, Pencil,
   Upload, Paperclip, Link2, GraduationCap, ExternalLink, FileDown,
 } from 'lucide-react';
 import { useData } from '../context/DataContext';
@@ -41,10 +41,19 @@ function criarFormVazio() {
 
 export default function Ocorrencias() {
   const {
-    fornecedores, contratos, ocorrencias, addOcorrencia, indicadores, podeAtuarNoContrato,
+    fornecedores, contratos, ocorrencias, addOcorrencia, updateOcorrencia, removeOcorrencia, indicadores, podeAtuarNoContrato,
+    regrasDoContrato, podeEditar: podeEditarPagina, podeExcluir: podeExcluirPagina, usuarioAtual,
     eixosPDLS, indicadoresPDLS, indicadoresPDLSDe, podeCriar: podeCriarPagina, podeVer,
   } = useData();
   const podeCriar = podeCriarPagina('ocorrencias');
+  // Editar/excluir: quem tem a permissão na página, ou o próprio autor do registro — sempre só nos contratos em que atua.
+  const podeMexer = (o: Ocorrencia, permitido: boolean) =>
+    podeAtuarNoContrato(o.contratoId) && (permitido || (!!usuarioAtual?.nome && o.criadoPor === usuarioAtual.nome));
+  const podeEditarOcorrencia = (o: Ocorrencia) => podeMexer(o, podeEditarPagina('ocorrencias'));
+  const podeExcluirOcorrencia = (o: Ocorrencia) => podeMexer(o, podeExcluirPagina('ocorrencias'));
+  const [editandoId, setEditandoId] = useState<string | null>(null);
+  const [excluindo, setExcluindo] = useState<Ocorrencia | null>(null);
+  const [anexosExistentes, setAnexosExistentes] = useState<NonNullable<Ocorrencia['anexos']>>([]);
   const podeVerCadastroPDLS = podeVer('cadastroPdls');
 
   const [filtroFornecedor, setFiltroFornecedor] = useState('todos');
@@ -88,6 +97,15 @@ export default function Ocorrencias() {
   const contratosDoFornecedorSelecionado = contratosParaRegistrar.filter((c) => c.fornecedorId === form.fornecedorId);
   const contratoSelecionado = contratos.find((c) => c.id === form.contratoId);
   const fornecedorDoForm = fornecedores.find((f) => f.id === form.fornecedorId);
+  // Os pontos que podem ser descontados seguem as regras do contrato escolhido (ex.: de 25 em 25 ou de 15 em 15).
+  const regrasDoForm = regrasDoContrato(contratoSelecionado);
+  const opcoesDeducaoForm = (() => {
+    const base = opcoesDeducao(regrasDoForm);
+    // Ao editar um registro antigo cujo valor não está nas opções atuais, mantém o valor como opção.
+    return typeof form.deducao === 'number' && form.deducao > 0 && !base.includes(form.deducao)
+      ? [...base, form.deducao].sort((a, b) => a - b)
+      : base;
+  })();
   const cnpjDe = (fornecedorId?: string) => fornecedores.find((f) => f.id === fornecedorId)?.cnpj;
   // Aspectos que valem para o contrato escolhido (definidos no cadastro do contrato). Contrato antigo,
   // sem essa escolha, continua oferecendo todos os aspectos, como sempre foi.
@@ -130,6 +148,8 @@ export default function Ocorrencias() {
 
   const fecharModal = () => {
     setShowModal(false);
+    setEditandoId(null);
+    setAnexosExistentes([]);
     setForm(criarFormVazio());
     setArquivos([]);
     setErroArquivo('');
@@ -162,10 +182,10 @@ export default function Ocorrencias() {
     const permitidos = unico?.aspectosIds;
     setErroJustificativa(false);
     setForm((p) => {
-      const base = { ...p, fornecedorId, contratoId: unico?.id ?? '', registradoPor: '' };
+      const base = { ...p, fornecedorId, contratoId: unico?.id ?? '', registradoPor: '', deducao: deducaoPadrao(regrasDoContrato(unico)) as number | '' };
       const perdeAspecto = !!p.indicadorId && !!permitidos && !permitidos.includes(p.indicadorId);
       return perdeAspecto
-        ? { ...base, indicadorId: '', eixoPDLSId: '', ...(aspectoColetivo ? { tipoRegistro: 'ocorrencia' as TipoRegistroOcorrencia, deducao: deducaoPadrao(), deducaoManual: false, justificativa: '' } : {}) }
+        ? { ...base, indicadorId: '', eixoPDLSId: '', ...(aspectoColetivo ? { tipoRegistro: 'ocorrencia' as TipoRegistroOcorrencia, deducao: deducaoPadrao(regrasDoContrato(unico)), deducaoManual: false, justificativa: '' } : {}) }
         : base;
     });
   };
@@ -174,6 +194,35 @@ export default function Ocorrencias() {
   const abrirModal = () => {
     setShowModal(true);
     if (fornecedoresParaRegistrar.length === 1) escolherFornecedor(fornecedoresParaRegistrar[0].id);
+  };
+
+  /** Abre o formulário preenchido com o registro, para corrigir pontos, descrição, data etc. (fornecedor e contrato não mudam). */
+  const abrirEdicao = (o: Ocorrencia) => {
+    setEditandoId(o.id);
+    setAnexosExistentes(o.anexos ?? []);
+    setForm({
+      ...criarFormVazio(),
+      fornecedorId: o.fornecedorId,
+      contratoId: o.contratoId,
+      indicadorId: o.indicadorId ?? '',
+      eixoPDLSId: o.eixoPDLSId ?? '',
+      descricao: o.descricao,
+      data: o.data,
+      deducao: o.tipoRegistro === 'treinamento' ? deducaoPadrao(regrasDoContrato(contratos.find((c) => c.id === o.contratoId))) : o.deducao,
+      tipoRegistro: o.tipoRegistro ?? 'ocorrencia',
+      deducaoManual: !!o.justificativaDeducaoManual,
+      justificativa: o.justificativaDeducaoManual ?? '',
+      registradoPor: o.registradoPor ?? '',
+      link: o.link ?? '',
+    });
+    setShowModal(true);
+  };
+
+  const confirmarExclusao = () => {
+    if (!excluindo) return;
+    removeOcorrencia(excluindo.id);
+    setExcluindo(null);
+    setExpandido(null);
   };
 
   const handleAdd = async () => {
@@ -187,7 +236,27 @@ export default function Ocorrencias() {
     setSalvando(true);
     const forn = fornecedores.find((f) => f.id === form.fornecedorId);
     const ind = indicadores.find((i) => i.id === form.indicadorId);
-    const anexos = arquivos.length ? await arquivosParaAnexos(arquivos) : undefined;
+    const novosAnexos = arquivos.length ? await arquivosParaAnexos(arquivos) : [];
+    if (editandoId) {
+      const juntos = [...anexosExistentes, ...novosAnexos];
+      updateOcorrencia(editandoId, {
+        indicadorId: form.indicadorId,
+        indicadorNome: ind?.nome || '',
+        eixoPDLSId: form.eixoPDLSId || undefined,
+        descricao: form.descricao,
+        data: form.data,
+        deducao: form.tipoRegistro === 'treinamento' ? 0 : Number(form.deducao),
+        tipoRegistro: form.tipoRegistro,
+        registradoPor: form.registradoPor || undefined,
+        link: form.link || undefined,
+        anexos: juntos.length ? juntos : undefined,
+        justificativaDeducaoManual: deducaoManualAplicada ? form.justificativa.trim() : undefined,
+      });
+      setSalvando(false);
+      fecharModal();
+      return;
+    }
+    const anexos = novosAnexos.length ? novosAnexos : undefined;
     const nova: Ocorrencia = {
       id: `o${Date.now()}`,
       fornecedorId: form.fornecedorId,
@@ -393,6 +462,20 @@ export default function Ocorrencias() {
                         )}
                       </div>
                     )}
+                    {(podeEditarOcorrencia(o) || podeExcluirOcorrencia(o)) && (
+                      <div className="occurrence-detail-acoes">
+                        {podeEditarOcorrencia(o) && (
+                          <button type="button" className="btn-secondary btn-secondary--sm btn-com-icone" onClick={() => abrirEdicao(o)}>
+                            <Pencil size={14} /> Editar
+                          </button>
+                        )}
+                        {podeExcluirOcorrencia(o) && (
+                          <button type="button" className="btn-secondary btn-secondary--sm btn-com-icone occurrence-btn-excluir" onClick={() => setExcluindo(o)}>
+                            <Trash2 size={14} /> Excluir
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -404,12 +487,37 @@ export default function Ocorrencias() {
         </div>
       </div>
 
-      {/* Modal Nova Ocorrência */}
+      {/* Confirmação de exclusão */}
+      {excluindo && (
+        <div className="modal-overlay" onClick={() => setExcluindo(null)}>
+          <div className="modal modal--confirmar" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2 className="modal-title">Excluir ocorrência?</h2>
+              <button className="modal-close" onClick={() => setExcluindo(null)}><X size={18} /></button>
+            </div>
+            <p className="form-hint">
+              {excluindo.fornecedorNome} · {numeroDoContrato(excluindo.contratoId)} · {formatDate(excluindo.data)}
+              {excluindo.tipoRegistro !== 'treinamento' && <> — <strong>-{excluindo.deducao} pontos</strong></>}
+            </p>
+            <p className="form-hint form-hint--muted">
+              {excluindo.tipoRegistro !== 'treinamento'
+                ? `Os ${excluindo.deducao} pontos voltam para o score do mês e o pagamento é recalculado. Não é possível desfazer.`
+                : 'Não é possível desfazer.'}
+            </p>
+            <div className="modal-actions">
+              <button className="btn-secondary" onClick={() => setExcluindo(null)}>Cancelar</button>
+              <button className="btn-primary btn-primary--danger" onClick={confirmarExclusao}>Excluir</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Nova / Editar Ocorrência */}
       {showModal && (
         <div className="modal-overlay" onClick={fecharModal}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h2 className="modal-title">Nova Ocorrência</h2>
+              <h2 className="modal-title">{editandoId ? 'Editar Ocorrência' : 'Nova Ocorrência'}</h2>
               <button className="modal-close" onClick={fecharModal}><X size={18} /></button>
             </div>
 
@@ -474,7 +582,7 @@ export default function Ocorrencias() {
                 <button
                   type="button"
                   className={`segmented-toggle-btn ${form.tipoRegistro === 'ocorrencia' ? 'segmented-toggle-btn--active' : ''}`}
-                  onClick={() => setForm((p) => ({ ...p, tipoRegistro: 'ocorrencia' }))}
+                  onClick={() => setForm((p) => ({ ...p, tipoRegistro: 'ocorrencia', deducao: Number(p.deducao) > 0 ? p.deducao : deducaoPadrao(regrasDoForm) }))}
                 >
                   <strong>Com dedução</strong>
                   <small>Desconta pontos do score do mês</small>
@@ -502,6 +610,7 @@ export default function Ocorrencias() {
               <select
                 className={`form-input${invalido('fornecedor') ? ' form-input--erro' : ''}`}
                 value={form.fornecedorId}
+                disabled={!!editandoId}
                 onChange={(e) => escolherFornecedor(e.target.value)}
               >
                 <option value="">Selecione...</option>
@@ -525,13 +634,14 @@ export default function Ocorrencias() {
                   // (e a trava de Meta da Unidade que dependia dela).
                   const perdeAspecto = !!form.indicadorId && !!permitidos && !permitidos.includes(form.indicadorId);
                   setErroJustificativa(false);
+                  const deducaoDoContrato = deducaoPadrao(regrasDoContrato(novoContrato));
                   setForm((p) =>
                     perdeAspecto
-                      ? { ...p, contratoId: e.target.value, indicadorId: '', eixoPDLSId: '', ...(aspectoColetivo ? { tipoRegistro: 'ocorrencia' as TipoRegistroOcorrencia, deducao: deducaoPadrao(), deducaoManual: false, justificativa: '' } : {}) }
-                      : { ...p, contratoId: e.target.value },
+                      ? { ...p, contratoId: e.target.value, deducao: deducaoDoContrato, indicadorId: '', eixoPDLSId: '', ...(aspectoColetivo ? { tipoRegistro: 'ocorrencia' as TipoRegistroOcorrencia, deducaoManual: false, justificativa: '' } : {}) }
+                      : { ...p, contratoId: e.target.value, deducao: deducaoDoContrato },
                   );
                 }}
-                disabled={!form.fornecedorId}
+                disabled={!form.fornecedorId || !!editandoId}
               >
                 <option value="">Selecione...</option>
                 {contratosDoFornecedorSelecionado.map((c) => (
@@ -556,7 +666,7 @@ export default function Ocorrencias() {
                     // dele, volta pro padrão (Ocorrência com 25 pontos) — mas só se o tipo tinha
                     // sido definido por essa trava, nunca sobrescreve uma escolha manual.
                     if (novoColetivo && !aspectoColetivo) return { ...base, tipoRegistro: 'treinamento' as TipoRegistroOcorrencia, deducao: 0, deducaoManual: false, justificativa: '' };
-                    if (!novoColetivo && aspectoColetivo) return { ...base, tipoRegistro: 'ocorrencia' as TipoRegistroOcorrencia, deducao: deducaoPadrao(), deducaoManual: false, justificativa: '' };
+                    if (!novoColetivo && aspectoColetivo) return { ...base, tipoRegistro: 'ocorrencia' as TipoRegistroOcorrencia, deducao: deducaoPadrao(regrasDoForm), deducaoManual: false, justificativa: '' };
                     return base;
                   });
                 }}
@@ -631,7 +741,7 @@ export default function Ocorrencias() {
                   value={form.deducao}
                   onChange={(e) => setForm({ ...form, deducao: Number(e.target.value) })}
                 >
-                  {opcoesDeducao().map((v) => (
+                  {opcoesDeducaoForm.map((v) => (
                     <option key={v} value={v}>{v} pontos</option>
                   ))}
                 </select>
@@ -673,6 +783,19 @@ export default function Ocorrencias() {
                       ))}
                     </div>
                   )}
+                  {anexosExistentes.length > 0 && (
+                    <div className="anexo-list">
+                      {anexosExistentes.map((a) => (
+                        <div key={a.id} className="anexo-item">
+                          <Paperclip size={13} />
+                          <span className="anexo-item-nome">{a.nome}</span>
+                          <button type="button" className="anexo-item-remove" onClick={() => setAnexosExistentes((prev) => prev.filter((x) => x.id !== a.id))} aria-label="Remover anexo">
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   {erroArquivo && <span className="form-hint form-hint--danger">{erroArquivo}</span>}
                 </div>
             </>
@@ -689,7 +812,7 @@ export default function Ocorrencias() {
             <div className="modal-actions">
               <button className="btn-secondary" onClick={fecharModal}>Cancelar</button>
               <button className="btn-primary" onClick={handleAdd} disabled={salvando}>
-                {salvando ? 'Salvando...' : 'Salvar'}
+                {salvando ? 'Salvando...' : editandoId ? 'Salvar alterações' : 'Salvar'}
               </button>
             </div>
           </div>

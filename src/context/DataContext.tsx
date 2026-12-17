@@ -5,7 +5,7 @@ import {
   dbConfiguracoes, dbLogs, dbPerfis, dbScoreHistorico, dbUsuarios,
 } from '../lib/db';
 import { supabase, supabaseConfigurado } from '../lib/supabaseClient';
-import { aplicarParametrosScore, anoMesAtual, aplicarOcorrenciaEmMesPassado, calcularScoreMesAtual, medicoesDosMesesAnteriores, prepararMedicaoMesAtual, rotuloDoAnoMes, rotuloMesAtual } from '../utils/score';
+import { SCORE_INICIAL_MES, aplicarParametrosScore, anoMesAtual, aplicarOcorrenciaEmMesPassado, calcularScoreMesAtual, faixaDoScore, medicoesDosMesesAnteriores, pagamentoDaFaixa, parametrosScoreAtuais, prepararMedicaoMesAtual, rotuloDoAnoMes, rotuloMesAtual } from '../utils/score';
 import type { ParametrosScore } from '../utils/score';
 import { PERFIS_PADRAO, PERFIL_ADMIN_ID, PERFIL_COLABORADOR_ID, permissoesTotais } from '../config/sistema';
 import type {
@@ -242,7 +242,7 @@ function reconciliarScoresDoMes(carregados: DadosCarregados): DadosCarregados {
 
   const contratos = carregados.contratos.map((c) => {
     if (c.status !== 'ativo') return c;
-    const resultado = calcularScoreMesAtual(c.id, carregados.ocorrencias);
+    const resultado = calcularScoreMesAtual(c.id, carregados.ocorrencias, c.regrasScore ?? carregados.parametrosScore);
 
     const preparada = prepararMedicaoMesAtual(c.id, resultado, medicoes);
     if (preparada?.nova && preparada.medicaoCompleta) {
@@ -400,6 +400,12 @@ interface DataContextValue {
   marcarTodasNotificacoesLidas: (ids: string[]) => void;
   ocorrencias: Ocorrencia[];
   addOcorrencia: (o: Ocorrencia) => void;
+  /** Edita uma ocorrência já registrada (data, dedução, descrição…) e acerta o score dos meses afetados. */
+  updateOcorrencia: (id: string, patch: Partial<Ocorrencia>) => void;
+  /** Exclui uma ocorrência e devolve os pontos ao score do mês dela. */
+  removeOcorrencia: (id: string) => void;
+  /** Regras de pontuação/pagamento do contrato (as dele, definidas no cadastro; sem elas, as regras padrão). */
+  regrasDoContrato: (contrato?: { regrasScore?: ParametrosScore } | null) => ParametrosScore;
   /** Histórico de medições mensais de todos os contratos (ver Módulo 5 e 6). */
   medicoes: Medicao[];
   /** Edita uma medição já existente — hoje só o valor da NF do mês (`valor`), informado pelo gestor. */
@@ -622,12 +628,18 @@ export function DataProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  /** Regras de pontuação/pagamento de um contrato: as dele (fixas desde o cadastro) ou, em contrato antigo, as padrão vigentes. */
+  const regrasDoContrato = (contrato?: { regrasScore?: ParametrosScore } | null): ParametrosScore =>
+    contrato?.regrasScore ?? dados?.parametrosScore ?? parametrosScoreAtuais();
+
   const addContrato = (c: Contrato) => {
     const autor = usuarioAtual?.nome;
     const eventos = c.historico?.length ? c.historico : [novoEvento('criacao', 'Contrato cadastrado no sistema.')];
     const contratoComHistorico: Contrato = {
       ...carimboAutoria(),
       ...c,
+      // As regras de pontuação ficam fixas desde o cadastro: as que o Administrador escolheu ou, no padrão, a cópia das vigentes.
+      regrasScore: c.regrasScore ?? { ...(dados?.parametrosScore ?? parametrosScoreAtuais()) },
       alertaDiasAntes: c.alertaDiasAntes ?? ALERTA_DIAS_PADRAO,
       historico: eventos.map((ev) => (ev.autor || !autor ? ev : { ...ev, autor })),
     };
@@ -654,7 +666,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       contratoComHistorico.status === 'ativo'
         ? prepararMedicaoMesAtual(
             contratoComHistorico.id,
-            calcularScoreMesAtual(contratoComHistorico.id, dados?.ocorrencias ?? []),
+            calcularScoreMesAtual(contratoComHistorico.id, dados?.ocorrencias ?? [], contratoComHistorico.regrasScore),
             dados?.medicoes ?? [],
           )
         : null;
@@ -662,7 +674,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     // (500 pontos, sem ocorrências), para poder lançar ocorrências e o valor da nota neles.
     const mesesAnteriores =
       contratoComHistorico.status === 'ativo'
-        ? medicoesDosMesesAnteriores(contratoComHistorico, dados?.medicoes ?? [], dados?.ocorrencias ?? [])
+        ? medicoesDosMesesAnteriores(contratoComHistorico, dados?.medicoes ?? [], dados?.ocorrencias ?? [], contratoComHistorico.regrasScore)
         : [];
     const medicoesNovas: Medicao[] = [
       ...mesesAnteriores,
@@ -687,7 +699,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const updateContrato: DataContextValue['updateContrato'] = (id, patch, evento) => {
+  const updateContrato: DataContextValue['updateContrato'] = (id, patchRecebido, evento) => {
+    // As regras de pontuação não mudam depois do cadastro do contrato.
+    const { regrasScore: _regrasIgnoradas, ...patch } = patchRecebido;
+    void _regrasIgnoradas;
     // O evento "ocorrencia" é só o reflexo automático de uma ocorrência (que já tem o seu próprio log).
     if (evento && evento.tipo !== 'ocorrencia') {
       const contratoAtual = dados?.contratos.find((c) => c.id === id);
@@ -716,7 +731,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     if (contratoAntes && ('vigenciaInicio' in patch || 'vigenciaFim' in patch)) {
       const contratoDepois = { ...contratoAntes, ...patch };
       if (contratoDepois.status === 'ativo') {
-        const faltantes = medicoesDosMesesAnteriores(contratoDepois, dados?.medicoes ?? [], dados?.ocorrencias ?? []);
+        const faltantes = medicoesDosMesesAnteriores(contratoDepois, dados?.medicoes ?? [], dados?.ocorrencias ?? [], regrasDoContrato(contratoDepois));
         if (faltantes.length > 0) {
           setDados((prev) => (prev ? { ...prev, medicoes: [...prev.medicoes, ...faltantes] } : prev));
           sincronizar(dbMedicoes.inserirVarias(faltantes), `criar medições dos meses anteriores do contrato ${id}`);
@@ -797,7 +812,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       const doMes = [o, ...(dados?.ocorrencias ?? [])].filter(
         (x) => x.contratoId === o.contratoId && x.tipoRegistro !== 'treinamento' && (x.data || '').startsWith(mesOcorrencia),
       );
-      const aplicada = aplicarOcorrenciaEmMesPassado(o.contratoId, mesOcorrencia, o.deducao || 0, doMes, dados?.medicoes ?? []);
+      const aplicada = aplicarOcorrenciaEmMesPassado(o.contratoId, mesOcorrencia, o.deducao || 0, doMes, dados?.medicoes ?? [], regrasDoContrato(dados?.contratos.find((x) => x.id === o.contratoId)));
       let scoreDoMes: number;
       if (aplicada.nova) {
         const novaMedicao = aplicada.medicaoCompleta;
@@ -825,7 +840,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     // descontam, mas mesmo assim recalculamos pra manter tudo consistente caso
     // o contador de ocorrências do mês volte a ser exibido em algum lugar.
     const ocorrenciasAtualizadas = [o, ...(dados?.ocorrencias ?? [])];
-    const resultado = calcularScoreMesAtual(o.contratoId, ocorrenciasAtualizadas);
+    const resultado = calcularScoreMesAtual(o.contratoId, ocorrenciasAtualizadas, regrasDoContrato(dados?.contratos.find((x) => x.id === o.contratoId)));
 
     // A Medição do mês corrente também é criada/atualizada na hora — pedido
     // explícito da usuária: o histórico precisa ficar registrado de verdade,
@@ -854,6 +869,116 @@ export function DataProvider({ children }: { children: ReactNode }) {
             descricao: `Nova ocorrência registrada: -${o.deducao} ponto${o.deducao === 1 ? '' : 's'}. Score do mês atualizado para ${resultado.score} (dedução total do mês: -${resultado.deducaoTotal}).`,
           },
     );
+  };
+
+  /** Acerta o score de um mês depois de editar/excluir uma ocorrência. `devolver` > 0 devolve pontos ao mês (ex.: a
+   * ocorrência foi excluída ou a dedução diminuiu); < 0 tira pontos. `deltaQtd` ajusta o contador de ocorrências. */
+  const ajustarScoreDoMes = (
+    contratoId: string,
+    anoMes: string,
+    devolver: number,
+    deltaQtd: number,
+    ocorrenciasDepois: Ocorrencia[],
+    descricaoEvento: string,
+  ) => {
+    if (!/^\d{4}-\d{2}$/.test(anoMes)) return;
+    const contrato = dados?.contratos.find((c) => c.id === contratoId);
+    const regras = regrasDoContrato(contrato);
+    if (anoMes === anoMesAtual()) {
+      const resultado = calcularScoreMesAtual(contratoId, ocorrenciasDepois, regras);
+      const preparada = prepararMedicaoMesAtual(contratoId, resultado, dados?.medicoes ?? []);
+      if (preparada?.nova && preparada.medicaoCompleta) {
+        const novaMedicao = preparada.medicaoCompleta;
+        setDados((prev) => (prev ? { ...prev, medicoes: [...prev.medicoes, novaMedicao] } : prev));
+        sincronizar(dbMedicoes.inserir(novaMedicao), `criar medição do mês do contrato ${contratoId}`);
+      } else if (preparada && !preparada.nova && preparada.patch) {
+        const idMedicao = preparada.id;
+        const patchMedicao = preparada.patch;
+        setDados((prev) =>
+          prev ? { ...prev, medicoes: prev.medicoes.map((m) => (m.id === idMedicao ? { ...m, ...patchMedicao } : m)) } : prev,
+        );
+        sincronizar(dbMedicoes.atualizar(idMedicao, patchMedicao), `atualizar medição do mês do contrato ${contratoId}`);
+      }
+      updateContrato(
+        contratoId,
+        { score: resultado.score, faixa: resultado.faixa, pagamento: resultado.pagamento },
+        { tipo: 'ocorrencia', descricao: `${descricaoEvento} Score do mês atualizado para ${resultado.score}.` },
+      );
+      return;
+    }
+    const periodo = rotuloDoAnoMes(anoMes);
+    const existente = (dados?.medicoes ?? []).find((m) => m.contratoId === contratoId && m.periodo === periodo);
+    if (existente) {
+      const score = Math.max(0, Math.min(SCORE_INICIAL_MES, existente.score + devolver));
+      const faixa = faixaDoScore(score, regras);
+      const patchMedicao: Partial<Medicao> = {
+        score,
+        ocorrencias: Math.max(0, existente.ocorrencias + deltaQtd),
+        pagamento: pagamentoDaFaixa(faixa, regras),
+        status: faixa === 'preto' ? 'bloqueado' : existente.status === 'bloqueado' ? 'liberado' : existente.status,
+      };
+      setDados((prev) =>
+        prev ? { ...prev, medicoes: prev.medicoes.map((m) => (m.id === existente.id ? { ...m, ...patchMedicao } : m)) } : prev,
+      );
+      sincronizar(dbMedicoes.atualizar(existente.id, patchMedicao), `atualizar medição de ${periodo} do contrato ${contratoId}`);
+      updateContrato(contratoId, {}, { tipo: 'ocorrencia', descricao: `${descricaoEvento} Score de ${periodo} atualizado para ${score}.` });
+      return;
+    }
+    // Sem medição nesse mês: cria a partir das ocorrências que sobraram.
+    const doMes = ocorrenciasDepois.filter(
+      (o) => o.contratoId === contratoId && o.tipoRegistro !== 'treinamento' && (o.data || '').startsWith(anoMes),
+    );
+    const total = doMes.reduce((soma, o) => soma + (o.deducao || 0), 0);
+    const score = Math.max(0, Math.min(SCORE_INICIAL_MES, SCORE_INICIAL_MES - total));
+    const faixa = faixaDoScore(score, regras);
+    const id = `mes-${contratoId}-${periodo.replace('/', '')}`;
+    const novaMedicao: Medicao = {
+      id, contratoId, periodo, score, ocorrencias: doMes.length, pagamento: pagamentoDaFaixa(faixa, regras), valor: 0,
+      status: faixa === 'preto' ? 'bloqueado' : 'liberado',
+    };
+    setDados((prev) => (prev ? { ...prev, medicoes: [...prev.medicoes, novaMedicao] } : prev));
+    sincronizar(dbMedicoes.inserir(novaMedicao), `criar medição de ${periodo} do contrato ${contratoId}`);
+    updateContrato(contratoId, {}, { tipo: 'ocorrencia', descricao: `${descricaoEvento} Score de ${periodo}: ${score}.` });
+  };
+
+  const updateOcorrencia = (id: string, patch: Partial<Ocorrencia>) => {
+    const antes = dados?.ocorrencias.find((o) => o.id === id);
+    if (!antes) return;
+    const depois: Ocorrencia = { ...antes, ...patch };
+    const ocorrenciasDepois = (dados?.ocorrencias ?? []).map((o) => (o.id === id ? depois : o));
+    setDados((prev) => (prev ? { ...prev, ocorrencias: prev.ocorrencias.map((o) => (o.id === id ? depois : o)) } : prev));
+    sincronizar(dbOcorrencias.atualizar(id, patch), `editar ocorrência ${id}`);
+    const detalhes = diferencas(antes, patch, {
+      descricao: 'Descrição', data: 'Data', deducao: 'Dedução (pontos)', tipoRegistro: 'Tipo de registro',
+      indicadorId: 'Aspecto', eixoPDLSId: 'Eixo PDLS', link: 'Link',
+    });
+    registrarLog('editou', 'Ocorrência', `Editou uma ocorrência de ${antes.fornecedorNome}.`, { entidadeId: id, detalhes });
+    const pontos = (o: Ocorrencia) => (o.tipoRegistro === 'treinamento' ? 0 : o.deducao || 0);
+    const conta = (o: Ocorrencia) => (o.tipoRegistro === 'treinamento' ? 0 : 1);
+    const mesAntes = (antes.data || '').slice(0, 7);
+    const mesDepois = (depois.data || '').slice(0, 7);
+    const aviso = 'Ocorrência editada.';
+    if (mesAntes === mesDepois) {
+      const devolver = pontos(antes) - pontos(depois);
+      const deltaQtd = conta(depois) - conta(antes);
+      if (devolver !== 0 || deltaQtd !== 0) ajustarScoreDoMes(antes.contratoId, mesAntes, devolver, deltaQtd, ocorrenciasDepois, aviso);
+    } else {
+      if (pontos(antes) !== 0 || conta(antes) !== 0) ajustarScoreDoMes(antes.contratoId, mesAntes, pontos(antes), -conta(antes), ocorrenciasDepois, aviso);
+      if (pontos(depois) !== 0 || conta(depois) !== 0) ajustarScoreDoMes(depois.contratoId, mesDepois, -pontos(depois), conta(depois), ocorrenciasDepois, aviso);
+    }
+  };
+
+  const removeOcorrencia = (id: string) => {
+    const antes = dados?.ocorrencias.find((o) => o.id === id);
+    if (!antes) return;
+    const ocorrenciasDepois = (dados?.ocorrencias ?? []).filter((o) => o.id !== id);
+    setDados((prev) => (prev ? { ...prev, ocorrencias: prev.ocorrencias.filter((o) => o.id !== id) } : prev));
+    sincronizar(dbOcorrencias.remover(id), `excluir ocorrência ${id}`);
+    registrarLog('excluiu', 'Ocorrência', `Excluiu uma ocorrência de ${antes.fornecedorNome} (${antes.data}${antes.tipoRegistro === 'treinamento' ? '' : `, -${antes.deducao} pontos`}).`, { entidadeId: id });
+    const pontos = antes.tipoRegistro === 'treinamento' ? 0 : antes.deducao || 0;
+    if (antes.tipoRegistro !== 'treinamento') {
+      ajustarScoreDoMes(antes.contratoId, (antes.data || '').slice(0, 7), pontos, -1, ocorrenciasDepois, 'Ocorrência excluída.');
+    }
   };
 
   // ── Aspectos de Sustentabilidade (Indicador) ──────────────────
@@ -1064,8 +1189,22 @@ export function DataProvider({ children }: { children: ReactNode }) {
    * Meses já fechados (Medição e Pagamento) ficam como foram apurados. */
   const salvarParametrosScore = (novos: ParametrosScore) => {
     const antes = dados?.parametrosScore;
+    // Contratos antigos (sem regras próprias) ficam com as regras que valiam até agora: mudar o padrão
+    // só vale para os contratos cadastrados daqui para frente.
+    const congelar = antes ? (dados?.contratos ?? []).filter((c) => !c.regrasScore) : [];
+    for (const c of congelar) {
+      sincronizar(dbContratos.atualizar(c.id, { regrasScore: antes }), `fixar as regras de pontuação do contrato ${c.id}`);
+    }
     const aplicados = aplicarParametrosScore(novos);
-    setDados((prev) => (prev ? reconciliarScoresDoMes({ ...prev, parametrosScore: aplicados }) : prev));
+    setDados((prev) =>
+      prev
+        ? reconciliarScoresDoMes({
+            ...prev,
+            contratos: prev.contratos.map((c) => (c.regrasScore || !antes ? c : { ...c, regrasScore: antes })),
+            parametrosScore: aplicados,
+          })
+        : prev,
+    );
     sincronizar(dbConfiguracoes.salvar('score', aplicados), 'parâmetros do score');
     const rotulos: Record<keyof ParametrosScore, string> = {
       limiteVerde: 'Início da Zona Verde (pontos)',
@@ -1335,6 +1474,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
       podeVer,
       parametrosScore: dados.parametrosScore,
       salvarParametrosScore,
+      updateOcorrencia,
+      removeOcorrencia,
+      regrasDoContrato,
       podeAtuarNoContrato,
       podeCriar,
       podeEditar,

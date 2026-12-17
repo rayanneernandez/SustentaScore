@@ -5,7 +5,8 @@ import { BadgeVigencia } from './ContratoModais';
 import Paginacao from './Paginacao';
 import { capitalizarPalavras, rotuloAutoria } from '../utils/texto';
 import { exibirCNPJ } from '../utils/cnpj';
-import { faixaDoScore, pagamentoDaFaixa, periodoParaChave, rotuloMesAtual } from '../utils/score';
+import { faixaDoScore, pagamentoDaFaixa, periodoParaChave, regrasIguais, rotuloMesAtual } from '../utils/score';
+import type { ParametrosScore } from '../types';
 import type { Fornecedor } from '../types';
 
 type Aba = 'informacoes' | 'contratos' | 'ocorrencias';
@@ -28,7 +29,7 @@ export default function ModalDetalheFornecedor({
   onEditar?: () => void;
   onAbrirContrato: (contratoId: string) => void;
 }) {
-  const { contratos, ocorrencias, medicoes, scoreFornecedor } = useData();
+  const { contratos, ocorrencias, medicoes, scoreFornecedor, regrasDoContrato, parametrosScore } = useData();
   const [aba, setAba] = useState<Aba>('informacoes');
   const [contratoFiltro, setContratoFiltro] = useState('todos');
   const [histPagina, setHistPagina] = useState(1);
@@ -45,8 +46,16 @@ export default function ModalDetalheFornecedor({
   const ativos = contratosForn.filter((c) => c.status === 'ativo');
   const inativos = contratosForn.filter((c) => c.status === 'inativo');
 
+  // Cada contrato tem as suas regras de pontuação; numa média de vários contratos, vale a regra em comum
+  // (ou, se forem diferentes, a regra padrão do sistema).
+  const regrasPorContrato = new Map<string, ParametrosScore>(contratosForn.map((c) => [c.id, regrasDoContrato(c)]));
+  const regrasComuns = (ids: string[]): ParametrosScore => {
+    const lista = ids.map((id) => regrasPorContrato.get(id)).filter((r): r is ParametrosScore => !!r);
+    return lista.length > 0 && lista.every((r) => regrasIguais(r, lista[0])) ? lista[0] : parametrosScore;
+  };
+  const regrasDoFornecedor = regrasComuns(ativos.map((c) => c.id));
   const score = scoreFornecedor(fornecedor.id);
-  const faixa = score !== null ? faixaDoScore(score) : null;
+  const faixa = score !== null ? faixaDoScore(score, regrasDoFornecedor) : null;
 
   const scorePorUnidade = useMemo(() => {
     const mapa = new Map<string, { total: number; qtd: number }>();
@@ -86,7 +95,8 @@ export default function ModalDetalheFornecedor({
     .map((h) => {
       const itens = h.itens.filter((i) => histContrato === 'todos' || i.contratoId === histContrato);
       const media = itens.length ? Math.round(itens.reduce((t, i) => t + i.score, 0) / itens.length) : 0;
-      return { periodo: h.periodo, itens, media, faixa: faixaDoScore(media), ocorrencias: itens.reduce((t, i) => t + i.ocorrencias, 0) };
+      const regras = regrasComuns(itens.map((i) => i.contratoId));
+      return { periodo: h.periodo, itens, media, regras, faixa: faixaDoScore(media, regras), ocorrencias: itens.reduce((t, i) => t + i.ocorrencias, 0) };
     })
     .filter((g) => g.itens.length > 0);
 
@@ -157,7 +167,7 @@ export default function ModalDetalheFornecedor({
                 <strong>Pontuação do fornecedor · {nomeMesAtual}</strong>
                 <span>
                   {score !== null
-                    ? `Média dos ${ativos.length} contrato${ativos.length !== 1 ? 's' : ''} ativo${ativos.length !== 1 ? 's' : ''} em ${rotuloMesAtual()} · faixa de pagamento ${pagamentoDaFaixa(faixa!)}% da NF`
+                    ? `Média dos ${ativos.length} contrato${ativos.length !== 1 ? 's' : ''} ativo${ativos.length !== 1 ? 's' : ''} em ${rotuloMesAtual()} · faixa de pagamento ${pagamentoDaFaixa(faixa!, regrasDoFornecedor)}% da NF`
                     : 'O fornecedor só tem pontuação quando possui contrato ativo.'}
                 </span>
               </div>
@@ -211,7 +221,7 @@ export default function ModalDetalheFornecedor({
                                   <span className="contract-item-score-total-value">{g.media}</span>
                                 </span>
                               </td>
-                              <td><strong>{pagamentoDaFaixa(g.faixa)}%</strong></td>
+                              <td><strong>{pagamentoDaFaixa(g.faixa, g.regras)}%</strong></td>
                               <td className="text-center"><strong>{g.ocorrencias}</strong></td>
                             </tr>
                           )}
@@ -220,7 +230,7 @@ export default function ModalDetalheFornecedor({
                               <td>{histContrato === 'todos' ? '' : g.periodo}</td>
                               <td className={histContrato === 'todos' ? 'forn-historico-contrato-recuo' : ''}>Contrato {i.contrato}</td>
                               <td className="text-center">{i.score}</td>
-                              <td>{pagamentoDaFaixa(faixaDoScore(i.score))}%</td>
+                              <td>{(() => { const r = regrasPorContrato.get(i.contratoId) ?? parametrosScore; return pagamentoDaFaixa(faixaDoScore(i.score, r), r); })()}%</td>
                               <td className="text-center">{i.ocorrencias}</td>
                             </tr>
                           ))}

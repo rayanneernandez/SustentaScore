@@ -1,4 +1,4 @@
-import type { Medicao, Ocorrencia, ScoreFaixa } from '../types';
+import type { Medicao, Ocorrencia, ParametrosScore, ScoreFaixa } from '../types';
 
 /**
  * Pontuação com que todo contrato começa cada mês — pedido explícito da
@@ -9,28 +9,16 @@ import type { Medicao, Ocorrencia, ScoreFaixa } from '../types';
  */
 export const SCORE_INICIAL_MES = 500;
 
+export type { ParametrosScore };
+
 /**
- * Parâmetros do cálculo do score e do pagamento — configuráveis pelo Administrador (e pelos perfis
- * com acesso à tela "Parâmetros do Score"), a pedido da Vanessa. Os valores abaixo são os padrões
+ * Regras padrão do cálculo do score e do pagamento — o Administrador (e os perfis com acesso à tela
+ * "Parâmetros do Score") define o padrão para os NOVOS contratos; cada contrato guarda a sua cópia (`Contrato.regrasScore`),
+ * fixa depois do cadastro. Os valores abaixo são os padrões
  * do Indicador Nº 03 (Faixas de ajuste no pagamento): 5 a 4,5 → 100%; 4,5 a 3,5 → 95%; menor que
  * 3,5 → 90% (multiplicados por 100 no sistema, daí 500 / 450 / 350). A trava de pagamento mínimo
  * (90%) vale mesmo com o score abaixo de 350 (Zona Preta, que também prevê sanções).
  */
-export interface ParametrosScore {
-  /** A partir deste score, Zona Verde. */
-  limiteVerde: number;
-  /** A partir deste score (e abaixo do verde), Zona Cinza; abaixo dele, Zona Preta. */
-  limiteCinza: number;
-  /** % do valor da NF pago na Zona Verde / Cinza. */
-  pagamentoVerde: number;
-  pagamentoCinza: number;
-  /** % mínimo pago da NF — Zona Preta e piso de qualquer faixa. */
-  pagamentoMinimo: number;
-  /** Passo e teto das deduções de uma ocorrência (lista de 25 em 25, de 25 a 500). */
-  deducaoPasso: number;
-  deducaoMaxima: number;
-}
-
 export const PARAMETROS_PADRAO: ParametrosScore = {
   limiteVerde: 450,
   limiteCinza: 350,
@@ -90,20 +78,20 @@ export function parametrosScoreAtuais(): ParametrosScore {
 }
 
 /** Valores permitidos de dedução numa ocorrência (ex.: 25, 50 … 500). */
-export function opcoesDeducao(): number[] {
+export function opcoesDeducao(regras: ParametrosScore = parametros): number[] {
   const lista: number[] = [];
-  for (let v = parametros.deducaoPasso; v <= parametros.deducaoMaxima; v += parametros.deducaoPasso) lista.push(v);
+  for (let v = regras.deducaoPasso; v <= regras.deducaoMaxima; v += regras.deducaoPasso) lista.push(v);
   return lista;
 }
 
 /** Dedução padrão de uma ocorrência nova: a primeira da lista. */
-export function deducaoPadrao(): number {
-  return parametros.deducaoPasso;
+export function deducaoPadrao(regras: ParametrosScore = parametros): number {
+  return regras.deducaoPasso;
 }
 
 /** Textos das faixas para as telas: "500 a 450", "449 a 350", "Abaixo de 350". */
-export function rotulosFaixas() {
-  const { limiteVerde, limiteCinza, pagamentoVerde, pagamentoCinza, pagamentoMinimo } = parametros;
+export function rotulosFaixas(regras: ParametrosScore = parametros) {
+  const { limiteVerde, limiteCinza, pagamentoVerde, pagamentoCinza, pagamentoMinimo } = regras;
   return {
     verde: { intervalo: `${SCORE_INICIAL_MES} a ${limiteVerde}`, pagamento: pagamentoVerde },
     cinza: { intervalo: `${limiteVerde - 1} a ${limiteCinza}`, pagamento: pagamentoCinza },
@@ -113,22 +101,22 @@ export function rotulosFaixas() {
 
 /** Faixas de pontuação e o respectivo percentual de liberação do pagamento da
  * NF — os mesmos limites já usados em Cálculo do Score e Medição e Pagamento. */
-export function faixaDoScore(score: number): ScoreFaixa {
-  if (score >= parametros.limiteVerde) return 'verde';
-  if (score >= parametros.limiteCinza) return 'cinza';
+export function faixaDoScore(score: number, regras: ParametrosScore = parametros): ScoreFaixa {
+  if (score >= regras.limiteVerde) return 'verde';
+  if (score >= regras.limiteCinza) return 'cinza';
   return 'preto';
 }
 
-export function pagamentoDaFaixa(faixa: ScoreFaixa): number {
-  if (faixa === 'verde') return parametros.pagamentoVerde;
-  if (faixa === 'cinza') return parametros.pagamentoCinza;
-  return parametros.pagamentoMinimo;
+export function pagamentoDaFaixa(faixa: ScoreFaixa, regras: ParametrosScore = parametros): number {
+  if (faixa === 'verde') return regras.pagamentoVerde;
+  if (faixa === 'cinza') return regras.pagamentoCinza;
+  return regras.pagamentoMinimo;
 }
 
 /** Percentual do pagamento da NF a aplicar pra um score — já com a trava de
  * {@link PAGAMENTO_MINIMO_NF} (nunca devolve menos que isso, qualquer que seja o score). */
-export function pagamentoDoScore(score: number): number {
-  return Math.max(parametros.pagamentoMinimo, pagamentoDaFaixa(faixaDoScore(score)));
+export function pagamentoDoScore(score: number, regras: ParametrosScore = parametros): number {
+  return Math.max(regras.pagamentoMinimo, pagamentoDaFaixa(faixaDoScore(score, regras), regras));
 }
 
 export interface ValorAPagar {
@@ -145,8 +133,8 @@ export interface ValorAPagar {
  * seguindo as faixas de pagamento do Indicador Nº 03 (ver {@link pagamentoDoScore}). Arredonda
  * pra centavo. Ex: NF de R$ 10.000 com score 400 (faixa 95%) → paga R$ 9.500, desconto R$ 500.
  */
-export function calcularValorAPagar(valorNF: number, score: number): ValorAPagar {
-  const percentual = pagamentoDoScore(score);
+export function calcularValorAPagar(valorNF: number, score: number, regras: ParametrosScore = parametros): ValorAPagar {
+  const percentual = pagamentoDoScore(score, regras);
   const valorAPagar = Math.round(valorNF * percentual) / 100;
   const desconto = Math.round((valorNF - valorAPagar) * 100) / 100;
   return { percentual, valorAPagar, desconto };
@@ -241,19 +229,20 @@ export function aplicarOcorrenciaEmMesPassado(
   deducao: number,
   ocorrenciasDoContratoNoMes: Ocorrencia[],
   medicoesExistentes: Medicao[],
+  regras: ParametrosScore = parametros,
 ): { nova: true; medicaoCompleta: Medicao } | { nova: false; id: string; patch: Partial<Medicao> } {
   const periodo = rotuloDoAnoMes(anoMes);
   const existente = medicoesExistentes.find((m) => m.contratoId === contratoId && m.periodo === periodo);
   if (existente) {
     const score = Math.max(0, Math.min(SCORE_INICIAL_MES, existente.score - deducao));
-    const faixa = faixaDoScore(score);
+    const faixa = faixaDoScore(score, regras);
     return {
       nova: false,
       id: existente.id,
       patch: {
         score,
         ocorrencias: existente.ocorrencias + 1,
-        pagamento: pagamentoDaFaixa(faixa),
+        pagamento: pagamentoDaFaixa(faixa, regras),
         // Respeita o status que a usuária já definiu (ex: "pendente"); só passa a bloqueado ao cair na Zona Preta.
         status: faixa === 'preto' ? 'bloqueado' : existente.status,
       },
@@ -261,7 +250,7 @@ export function aplicarOcorrenciaEmMesPassado(
   }
   const total = ocorrenciasDoContratoNoMes.reduce((soma, o) => soma + (o.deducao || 0), 0);
   const score = Math.max(0, Math.min(SCORE_INICIAL_MES, SCORE_INICIAL_MES - total));
-  const faixa = faixaDoScore(score);
+  const faixa = faixaDoScore(score, regras);
   const id = `mes-${contratoId}-${periodo.replace('/', '')}`;
   return {
     nova: true,
@@ -271,7 +260,7 @@ export function aplicarOcorrenciaEmMesPassado(
       periodo,
       score,
       ocorrencias: ocorrenciasDoContratoNoMes.length,
-      pagamento: pagamentoDaFaixa(faixa),
+      pagamento: pagamentoDaFaixa(faixa, regras),
       valor: 0,
       status: faixa === 'preto' ? 'bloqueado' : 'liberado',
     },
@@ -289,6 +278,7 @@ export function medicoesDosMesesAnteriores(
   contrato: { id: string; vigenciaInicio?: string; vigenciaFim?: string },
   medicoesExistentes: Medicao[],
   ocorrencias: Ocorrencia[],
+  regras: ParametrosScore = parametros,
 ): Medicao[] {
   const inicio = (contrato.vigenciaInicio ?? '').slice(0, 7);
   if (!/^\d{4}-\d{2}$/.test(inicio)) return [];
@@ -308,14 +298,14 @@ export function medicoesDosMesesAnteriores(
       );
       const total = doMes.reduce((soma, o) => soma + (o.deducao || 0), 0);
       const score = Math.max(0, Math.min(SCORE_INICIAL_MES, SCORE_INICIAL_MES - total));
-      const faixa = faixaDoScore(score);
+      const faixa = faixaDoScore(score, regras);
       novas.push({
         id: `mes-${contrato.id}-${periodo.replace('/', '')}`,
         contratoId: contrato.id,
         periodo,
         score,
         ocorrencias: doMes.length,
-        pagamento: pagamentoDaFaixa(faixa),
+        pagamento: pagamentoDaFaixa(faixa, regras),
         valor: 0,
         status: faixa === 'preto' ? 'bloqueado' : 'liberado',
       });
@@ -342,15 +332,15 @@ export interface ScoreMesAtual {
  * o seletor "Tipo de registro" em `Ocorrencias.tsx`). O resultado nunca passa
  * de 500 nem fica negativo.
  */
-export function calcularScoreMesAtual(contratoId: string, ocorrencias: Ocorrencia[]): ScoreMesAtual {
+export function calcularScoreMesAtual(contratoId: string, ocorrencias: Ocorrencia[], regras: ParametrosScore = parametros): ScoreMesAtual {
   const mesAtual = anoMesAtual();
   const doMesComDesconto = ocorrencias.filter(
     (o) => o.contratoId === contratoId && o.tipoRegistro !== 'treinamento' && o.data.startsWith(mesAtual),
   );
   const deducaoTotal = doMesComDesconto.reduce((soma, o) => soma + (o.deducao || 0), 0);
   const score = Math.max(0, Math.min(SCORE_INICIAL_MES, SCORE_INICIAL_MES - deducaoTotal));
-  const faixa = faixaDoScore(score);
-  const pagamento = pagamentoDaFaixa(faixa);
+  const faixa = faixaDoScore(score, regras);
+  const pagamento = pagamentoDaFaixa(faixa, regras);
   return { score, faixa, pagamento, ocorrenciasQtd: doMesComDesconto.length, deducaoTotal };
 }
 
@@ -409,4 +399,16 @@ export function prepararMedicaoMesAtual(
     return null;
   }
   return { nova: false, id: existente.id, patch: { score, ocorrencias: ocorrenciasQtd, pagamento, status } };
+}
+
+
+/** As duas regras são idênticas? (ausente conta como "sem regra definida"). */
+export function regrasIguais(a?: ParametrosScore | null, b?: ParametrosScore | null): boolean {
+  if (!a || !b) return a === b;
+  return (Object.keys(PARAMETROS_PADRAO) as (keyof ParametrosScore)[]).every((k) => a[k] === b[k]);
+}
+
+/** Resumo em uma linha das regras de um contrato, ex.: "Verde a partir de 450 (100%) · Cinza a partir de 350 (95%) · Preta (70%) · dedução de 15 em 15". */
+export function resumoRegras(r: ParametrosScore): string {
+  return `Verde a partir de ${r.limiteVerde} pontos (${r.pagamentoVerde}% da NF) · Cinza a partir de ${r.limiteCinza} (${r.pagamentoCinza}%) · Preta abaixo de ${r.limiteCinza} (${r.pagamentoMinimo}%) · dedução de ${r.deducaoPasso} em ${r.deducaoPasso}, até ${r.deducaoMaxima}`;
 }

@@ -5,17 +5,18 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { useData } from '../context/DataContext';
 import { numeroComAno } from '../utils/texto';
-import { PAGAMENTO_MINIMO_NF, SCORE_ZONA_PRETA, calcularValorAPagar, faixaDoScore, pagamentoDoScore, rotulosFaixas } from '../utils/score';
+import { calcularValorAPagar, faixaDoScore, pagamentoDoScore, rotulosFaixas } from '../utils/score';
+import type { ParametrosScore } from '../types';
 import { formatarReais, lerReais } from '../utils/moeda';
 import { gerarRelatorioMensalPDF } from '../utils/relatorioMensal';
 
 /** Faixas exibidas — os valores vêm dos Parâmetros do Score (alteráveis pelo administrador). */
-function montarFaixas() {
-  const r = rotulosFaixas();
+function montarFaixas(regras: ParametrosScore) {
+  const r = rotulosFaixas(regras);
   return [
     { range: r.verde.intervalo.replace(' a ', ' – '), pct: r.verde.pagamento, label: `${r.verde.pagamento}%`, color: '#3D5C3E' },
     { range: r.cinza.intervalo.replace(' a ', ' – '), pct: r.cinza.pagamento, label: `${r.cinza.pagamento}%`, color: '#9CA3AF' },
-    { range: `< ${SCORE_ZONA_PRETA}`, pct: r.preto.pagamento, label: `${r.preto.pagamento}% (mínimo garantido)`, color: '#1F2937' },
+    { range: `< ${regras.limiteCinza}`, pct: r.preto.pagamento, label: `${r.preto.pagamento}% (mínimo garantido)`, color: '#1F2937' },
   ];
 }
 
@@ -81,9 +82,7 @@ function nomeArquivo(contratoNumero: string, extensao: string) {
 }
 
 export default function MedicaoPagamento() {
-  const { contratos: todosContratos, medicoes, ocorrencias, updateMedicao, podeEditar, podeVer, podeAtuarNoContrato, usuarioAtual, parametrosScore } = useData();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const faixas = useMemo(montarFaixas, [parametrosScore]);
+  const { contratos: todosContratos, medicoes, ocorrencias, updateMedicao, podeEditar, podeVer, podeAtuarNoContrato, usuarioAtual, regrasDoContrato } = useData();
   const podeEditarPaginaNF = podeEditar('medicao');
   // Contratos inativos não entram na medição/pagamento.
   const contratosAtivos = useMemo(
@@ -141,6 +140,9 @@ export default function MedicaoPagamento() {
 
   const contrato =
     contratosAtivos.find((c) => c.id === contratoSel) ?? contratosParaSelecao[0] ?? contratosAtivos[0];
+  // Cada contrato tem as suas próprias regras de faixa/pagamento, definidas no cadastro.
+  const regras = regrasDoContrato(contrato);
+  const faixas = montarFaixas(regras);
 
   // Quem só consulta um contrato não informa a NF; o valor da NF só é informado nos contratos em que a pessoa atua.
   const podeEditarValorNF = podeEditarPaginaNF && !!contrato && podeAtuarNoContrato(contrato.id);
@@ -170,11 +172,11 @@ export default function MedicaoPagamento() {
   // daquele mês; com "Todos os meses" ela usa o score atual do contrato.
   const medicaoDoMes = mesSel === 'Todos' ? undefined : historicoContratoCompleto.find((m) => m.periodo === mesSel);
   const scoreExibido = medicaoDoMes?.score ?? contrato?.score ?? 0;
-  const faixaExibida = faixaDoScore(scoreExibido);
+  const faixaExibida = faixaDoScore(scoreExibido, regras);
   const currentFaixaIndex = faixaExibida === 'verde' ? 0 : faixaExibida === 'cinza' ? 1 : 2;
-  const abaixoDoLimite = scoreExibido < SCORE_ZONA_PRETA;
+  const abaixoDoLimite = scoreExibido < regras.limiteCinza;
   // Pagamento da NF a aplicar com o score exibido — sempre com a trava de mínimo de 90%.
-  const pagamentoAplicado = pagamentoDoScore(scoreExibido);
+  const pagamentoAplicado = pagamentoDoScore(scoreExibido, regras);
 
   const exportarCSV = () => {
     if (!contrato) return;
@@ -185,9 +187,9 @@ export default function MedicaoPagamento() {
       contrato.numero,
       m.periodo,
       String(m.score),
-      String(pagamentoDoScore(m.score)),
+      String(pagamentoDoScore(m.score, regras)),
       m.valor > 0 ? formatarReais(m.valor) : '',
-      m.valor > 0 ? formatarReais(calcularValorAPagar(m.valor, m.score).valorAPagar) : '',
+      m.valor > 0 ? formatarReais(calcularValorAPagar(m.valor, m.score, regras).valorAPagar) : '',
       String(m.ocorrencias),
       labelStatus(m.status),
     ]);
@@ -221,9 +223,9 @@ export default function MedicaoPagamento() {
       body: historicoContrato.map((m) => [
         m.periodo,
         String(m.score),
-        `${pagamentoDoScore(m.score)}%`,
+        `${pagamentoDoScore(m.score, regras)}%`,
         m.valor > 0 ? formatarReais(m.valor) : '—',
-        m.valor > 0 ? formatarReais(calcularValorAPagar(m.valor, m.score).valorAPagar) : '—',
+        m.valor > 0 ? formatarReais(calcularValorAPagar(m.valor, m.score, regras).valorAPagar) : '—',
         String(m.ocorrencias),
         labelStatus(m.status),
       ]),
@@ -342,11 +344,11 @@ export default function MedicaoPagamento() {
         <div className={`payment-trava ${abaixoDoLimite ? 'payment-trava--ativa' : ''}`} role="note">
           <ShieldAlert size={16} />
           <div>
-            <strong>Trava de pagamento: nunca abaixo de {PAGAMENTO_MINIMO_NF}% do valor da NF</strong>
+            <strong>Trava de pagamento: nunca abaixo de {regras.pagamentoMinimo}% do valor da NF</strong>
             <span>
               {abaixoDoLimite
-                ? `Score abaixo de ${SCORE_ZONA_PRETA}: o pagamento da Nota Fiscal fica travado em ${PAGAMENTO_MINIMO_NF}% — não há desconto adicional na fatura.`
-                : `O Score pode cair abaixo de ${SCORE_ZONA_PRETA}, mas o pagamento da Nota Fiscal ao fornecedor não desce de ${PAGAMENTO_MINIMO_NF}%.`}
+                ? `Score abaixo de ${regras.limiteCinza}: o pagamento da Nota Fiscal fica travado em ${regras.pagamentoMinimo}% — não há desconto adicional na fatura.`
+                : `O Score pode cair abaixo de ${regras.limiteCinza}, mas o pagamento da Nota Fiscal ao fornecedor não desce de ${regras.pagamentoMinimo}%.`}
             </span>
           </div>
         </div>
@@ -376,7 +378,7 @@ export default function MedicaoPagamento() {
             <div className="empty-state">Nenhuma medição encontrada.</div>
           )}
           {historicoContrato.map((m) => {
-            const calculo = calcularValorAPagar(m.valor, m.score);
+            const calculo = calcularValorAPagar(m.valor, m.score, regras);
             return (
               <div key={m.id} className="payment-history-item">
                 <div className="history-item-icon">
@@ -409,7 +411,7 @@ export default function MedicaoPagamento() {
                 <button
                   className="btn-secondary btn-secondary--sm payment-history-pdf"
                   title={`Relatório de medição de ${m.periodo} — para anexar ao pagamento do mês`}
-                  onClick={() => gerarRelatorioMensalPDF({ contrato, medicao: m, ocorrencias, geradoPor: usuarioAtual?.nome })}
+                  onClick={() => gerarRelatorioMensalPDF({ contrato, medicao: m, ocorrencias, regras, geradoPor: usuarioAtual?.nome })}
                 >
                   <FileText size={14} />
                   PDF do mês

@@ -6,8 +6,9 @@ import { useData, statusVigencia, diasParaVencimento, formatarDataBR, criarEvent
 import { TAMANHO_MAX_ANEXO, MAX_ANEXOS_POR_ENVIO, arquivosParaAnexos } from '../utils/anexos';
 import { capitalizarPalavras, rotuloAutoria } from '../utils/texto';
 import { UNIDADES_ADMINISTRATIVAS } from '../config/sistema';
-import { PAGAMENTO_MINIMO_NF } from '../utils/score';
 import Paginacao from './Paginacao';
+import EditorRegrasScore, { analisarRegras, regrasParaTexto, type TextoRegras } from './EditorRegrasScore';
+import { resumoRegras } from '../utils/score';
 import type { Fornecedor, Contrato, HistoricoTipo, Anexo } from '../types';
 
 // Formulário (novo/editar), detalhe e selo de vigência de um Contrato — usados pela aba
@@ -35,7 +36,11 @@ export function ModalContrato({
   contratoParaEditar?: Contrato;
   onClose: () => void;
 }) {
-  const { addContrato, updateContrato, objetosContratuais, indicadores, contratos, usuarios, buscarContratoPorNumero, podeEditar: podeEditarPagina } = useData();
+  const { addContrato, updateContrato, objetosContratuais, indicadores, contratos, usuarios, buscarContratoPorNumero, podeEditar: podeEditarPagina, parametrosScore } = useData();
+  // Regras de pontuação do contrato novo: o administrador pode ajustar; depois do cadastro ficam fixas.
+  const podeDefinirRegras = !contratoParaEditar && podeEditarPagina('parametros');
+  const [regrasTexto, setRegrasTexto] = useState<TextoRegras>(() => regrasParaTexto(parametrosScore));
+  const regrasAnalisadas = analisarRegras(regrasTexto);
   // Quem pode mudar os aspectos de um contrato já cadastrado: o Administrador ou quem ele liberar
   // (permissão de editar na Estrutura de Sustentabilidade, configurável em Perfis de Acesso).
   const podeAlterarAspectos = podeEditarPagina('cadastroPdls');
@@ -115,6 +120,7 @@ export function ModalContrato({
   if (!form.unidade) camposFaltando.push({ chave: 'unidade', rotulo: 'Unidade Administrativa' });
   else if (!UNIDADES_ADMINISTRATIVAS.includes(form.unidade)) camposFaltando.push({ chave: 'unidade', rotulo: 'Unidade Administrativa (escolha uma das opções da lista)' });
   if (semAspectos) camposFaltando.push({ chave: 'aspectos', rotulo: 'Aspectos de sustentabilidade (marque pelo menos um)' });
+  if (podeDefinirRegras && regrasAnalisadas.erros.length > 0) camposFaltando.push({ chave: 'regras', rotulo: `Regras de pontuação: ${regrasAnalisadas.erros[0]}` });
   const invalido = (chave: string) => tentouSalvar && camposFaltando.some((c) => c.chave === chave);
 
   const fornSelecionado = fornecedores.find((f) => f.id === form.fornId);
@@ -236,6 +242,7 @@ export function ModalContrato({
       preposto: form.preposto,
       observacao: form.observacao,
       aspectosIds,
+      ...(podeDefinirRegras ? { regrasScore: regrasAnalisadas.valores } : {}),
       score: 500,
       faixa: 'verde',
       pagamento: 100,
@@ -513,6 +520,39 @@ export function ModalContrato({
             )}
           </div>
 
+          {/* Regras de pontuação e pagamento deste contrato */}
+          {!contratoParaEditar && (
+            <div className="form-group form-group--full">
+              <label className="form-label">Regras de pontuação e pagamento deste contrato</label>
+              {podeDefinirRegras ? (
+                <>
+                  <span className="form-hint form-hint--muted">
+                    Já vêm preenchidas com o padrão do sistema. Ajuste se este contrato tiver condições diferentes (por exemplo, desconto
+                    máximo de 30% na nota ou dedução de 15 em 15 pontos). <strong>Depois de cadastrado, o contrato mantém estas regras
+                    e elas não podem ser alteradas.</strong>
+                  </span>
+                  <details className="regras-contrato-detalhes" style={{ marginTop: 8 }}>
+                    <summary>{resumoRegras(regrasAnalisadas.erros.length ? parametrosScore : regrasAnalisadas.valores)}</summary>
+                    <EditorRegrasScore
+                      texto={regrasTexto}
+                      onChange={setRegrasTexto}
+                      previa={regrasAnalisadas.erros.length ? parametrosScore : regrasAnalisadas.valores}
+                    />
+                    {regrasAnalisadas.erros.length > 0 && (
+                      <div className="form-alerta-campos" role="alert">
+                        <ul>{regrasAnalisadas.erros.map((e) => <li key={e}>{e}</li>)}</ul>
+                      </div>
+                    )}
+                  </details>
+                </>
+              ) : (
+                <span className="form-hint form-hint--muted">
+                  Este contrato segue as regras padrão do sistema: {resumoRegras(parametrosScore)}. Regras diferentes só o administrador define, no cadastro.
+                </span>
+              )}
+            </div>
+          )}
+
           {/* Observação */}
           <div className="form-group form-group--full">
             <label className="form-label">Observação</label>
@@ -589,7 +629,7 @@ export function ModalDetalheContrato({
   /** Abre o detalhe só para leitura (usado na aba Fornecedores): esconde editar, prorrogar, status e anexos. */
   somenteConsulta?: boolean;
 }) {
-  const { updateContrato, medicoes, indicadores, ocorrencias, eixosPDLS, fornecedores: todosFornecedores, podeEditar: podeEditarPagina, podeExcluir: podeExcluirPagina, podeAtuarNoContrato } = useData();
+  const { updateContrato, medicoes, indicadores, ocorrencias, eixosPDLS, fornecedores: todosFornecedores, podeEditar: podeEditarPagina, podeExcluir: podeExcluirPagina, podeAtuarNoContrato, regrasDoContrato } = useData();
   const cnpjDoFornecedor = todosFornecedores.find((f) => f.id === contrato.fornecedorId)?.cnpj;
   const podeEditar = !somenteConsulta && podeEditarPagina('contratos') && podeAtuarNoContrato(contrato.id);
   const podeExcluir = !somenteConsulta && podeExcluirPagina('contratos') && podeAtuarNoContrato(contrato.id);
@@ -972,13 +1012,24 @@ export function ModalDetalheContrato({
                 <div key={m.id} className="score-history-row">
                   <div className="history-period">{m.periodo}</div>
                   <div className="history-meta">
-                    Score: {m.score} · {Math.max(PAGAMENTO_MINIMO_NF, m.pagamento)}% do pagamento · {m.ocorrencias} ocorrência{m.ocorrencias !== 1 ? 's' : ''}
+                    Score: {m.score} · {Math.max(regrasDoContrato(contrato).pagamentoMinimo, m.pagamento)}% do pagamento · {m.ocorrencias} ocorrência{m.ocorrencias !== 1 ? 's' : ''}
                   </div>
                 </div>
               ))}
             </div>
           </div>
         )}
+
+        {/* Regras de pontuação e pagamento do contrato */}
+        <div className="detail-block">
+          <p className="form-section-title" style={{ marginTop: 0 }}>Regras de pontuação e pagamento</p>
+          <p className="form-hint form-hint--muted" style={{ margin: 0 }}>
+            {resumoRegras(regrasDoContrato(contrato))}.
+          </p>
+          <p className="form-hint form-hint--muted" style={{ marginTop: 4 }}>
+            Definidas no cadastro do contrato; não mudam nos meses seguintes.
+          </p>
+        </div>
 
         {/* Aspectos de Sustentabilidade do contrato */}
         <div className="detail-block">

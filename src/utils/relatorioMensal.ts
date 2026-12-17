@@ -1,11 +1,11 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import type { Contrato, Medicao, Ocorrencia } from '../types';
-import { PAGAMENTO_MINIMO_NF, SCORE_INICIAL_MES, SCORE_ZONA_PRETA, calcularValorAPagar, faixaDoScore, periodoParaAnoMes, rotulosFaixas } from './score';
+import type { Contrato, Medicao, Ocorrencia, ParametrosScore } from '../types';
+import { SCORE_INICIAL_MES, calcularValorAPagar, faixaDoScore, periodoParaAnoMes, rotulosFaixas } from './score';
 import { formatarReais } from './moeda';
 
-function nomeDaFaixa(faixa: ReturnType<typeof faixaDoScore>): string {
-  const r = rotulosFaixas();
+function nomeDaFaixa(faixa: ReturnType<typeof faixaDoScore>, regras?: ParametrosScore): string {
+  const r = rotulosFaixas(regras);
   if (faixa === 'verde') return `Faixa verde (${r.verde.intervalo.replace(' a ', ' a ')})`;
   if (faixa === 'cinza') return `Faixa cinza (${r.cinza.intervalo})`;
   return `Zona preta (${r.preto.intervalo.toLowerCase()})`;
@@ -29,6 +29,8 @@ interface Dados {
   medicao: Medicao;
   ocorrencias: Ocorrencia[];
   geradoPor?: string;
+  /** Regras de pontuação/pagamento do contrato (definidas no cadastro). */
+  regras?: ParametrosScore;
 }
 
 /**
@@ -37,7 +39,7 @@ interface Dados {
  * que geraram os descontos e campos de assinatura. O histórico de todos os meses continua
  * existindo à parte (visão gerencial).
  */
-export function gerarRelatorioMensalPDF({ contrato, medicao, ocorrencias, geradoPor }: Dados) {
+export function gerarRelatorioMensalPDF({ contrato, medicao, ocorrencias, geradoPor, regras: regrasEntrada }: Dados) {
   const doc = new jsPDF();
   const largura = doc.internal.pageSize.getWidth();
   const verde: [number, number, number] = [61, 92, 62];
@@ -64,8 +66,9 @@ export function gerarRelatorioMensalPDF({ contrato, medicao, ocorrencias, gerado
     ],
   });
 
-  const calculo = calcularValorAPagar(medicao.valor, medicao.score);
-  const faixa = faixaDoScore(medicao.score);
+  const regras = regrasEntrada ?? contrato.regrasScore;
+  const calculo = calcularValorAPagar(medicao.valor, medicao.score, regras);
+  const faixa = faixaDoScore(medicao.score, regras);
   let y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
 
   doc.setFontSize(11);
@@ -76,7 +79,7 @@ export function gerarRelatorioMensalPDF({ contrato, medicao, ocorrencias, gerado
     head: [['Score', 'Faixa', 'Pagamento', 'Valor da NF', 'Valor a pagar', 'Status']],
     body: [[
       `${medicao.score} / ${SCORE_INICIAL_MES}`,
-      nomeDaFaixa(faixa),
+      nomeDaFaixa(faixa, regras),
       `${calculo.percentual}%`,
       medicao.valor > 0 ? formatarReais(medicao.valor) : 'não informado',
       medicao.valor > 0 ? formatarReais(calculo.valorAPagar) : '—',
@@ -90,7 +93,7 @@ export function gerarRelatorioMensalPDF({ contrato, medicao, ocorrencias, gerado
   doc.setFontSize(8.5);
   doc.setTextColor(90);
   const notas = [
-    `Pagamento mínimo garantido: ${PAGAMENTO_MINIMO_NF}% do valor da NF. Score abaixo de ${SCORE_ZONA_PRETA} mantém o pagamento em ${PAGAMENTO_MINIMO_NF}%.`,
+    `Pagamento mínimo garantido: ${rotulosFaixas(regras).preto.pagamento}% do valor da NF. Score abaixo de ${regras?.limiteCinza ?? rotulosFaixas().preto.intervalo.replace('Abaixo de ', '')} mantém o pagamento em ${rotulosFaixas(regras).preto.pagamento}%.`,
     ...(medicao.valor > 0 && calculo.desconto > 0 ? [`Desconto aplicado sobre a NF neste mês: ${formatarReais(calculo.desconto)}.`] : []),
   ];
   for (const nota of notas) {
